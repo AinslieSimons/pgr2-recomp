@@ -420,6 +420,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
   ambient / (ambient + sun) blended halfway to white (0x1AF80): about 0.8 of the road.
 - Street light records 0x2D97FC (0x54 each, count 0x2D9800): place +0x38, colour +0x24, radius +0x28, fade +0x2C,
   type +0x50 (& 0x1F: 2, 3 cast); strength 0x409E0 (point, normal).
+- A car's lamps: light table car+0xB68, 11 entries of 0x60: +0x30 world place, +0x3C way, +0x48 car-space place, +0x24 colour,
+  +0x58 level, +0x5C broken, +0x5D present (lit as 0x1C850). Entries 7/8 (followed car) or 0/1 are the headlights, 2/3 and 5/6
+  red rear lamps. 0x298C08 (what 0x34920 lights cones from) is the place of the body object 0x2973B0, the car's centre.
 - The port's cone_lighting: src/game/cones.cpp (PROGRESS.md, 2026-11-17).
 
 ## The gearbox

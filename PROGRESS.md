@@ -41,6 +41,23 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-17 - cones lit and shadowed by each car's headlights (branch cone-lighting)
+
+The user asked for cones lit by the cars' headlights, each lamp an independent shadow-casting light (research in the worktree's
+`.local/research/cone-headlights.md`). src/game/cones.cpp:
+- The lamps: each car's light table (car+0xB68, 11 entries of 0x60) holds a lamp's world place (+0x30), way (+0x3C), car-space
+  place (+0x48: 7 and 8 at (±0.62, 0.24, -1.50) on the cone challenge's car), colour (+0x24) and whether it is lit (+0x5D, +0x5C,
+  +0x58 as 0x1C850). Headlights are entries 7/8, or 0/1. Read once a frame at the view's 0x116690, for every drawn car.
+- Each lamp a spotlight shaped as the road's beam strip (12.5 m, 0.72 m wider each side a metre ahead); a cone whose way to a lamp
+  passes through another cone is not lit by it. Night lighting is now the strongest light in c31/c33 and the rest spilled into the
+  ambient (0.4), where ways were averaged before; the console's 30 m wedge from the car's centre (0x16EF0) is gone.
+- Shadows: per (lamp, cone within 60 m), the band the cone hides from the lamp (lamps at about 0.27 m are below a cone's tip, so no
+  projection): at D from the lamp, half width r (1 - hl (1 - d / D) / h), to the beam's end, drawn as a strip with Begin/End in the
+  night shadow pass, world at identity, cull off, each vertex's shade 1 - 0.25 x the lamp's beam there. Two lamps: a double shadow.
+- Evidence: night replay, read 1700 (strips drawn black to check the shapes, then shaded): two bands behind the near cone running
+  away from the car and fading, beside its street lamp shadow. Cost 0.07-0.15 ms a frame at night (unchanged), 0-1.4 strips a frame.
+- Not done: street light shadows lifted inside a beam (research, section 3); car-on-car headlight shadows; Windows.
+
 ### 2026-11-17 - cones lit and shadowed as the city (branch cone-lighting)
 
 The user: cones in the cone challenges cast no shadows and look unlit, day and night. Recorded a Sydney cone challenge
