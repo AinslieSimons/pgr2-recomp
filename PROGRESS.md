@@ -36,7 +36,7 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Night street light shadows (2026-11-17): each lamp casts the car's shadow map (F1 > street_light_shadows, Recomp > Detail;
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
 - Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
-  city-dark shadows by day, lit and shadowed by street lights at night; Mac checked, Windows to confirm
+  city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
@@ -62,7 +62,8 @@ strongest lamps, cones within 60 m. Constants are pushed through 0x1BFEF0 (count
 the model draw (0x34780 from 0x34E0C), c33 put back after.
 Cost (host time of the hooks): 0.013 ms a frame by day, 0.07-0.15 ms at night (6-26 lamp shadows). Screenshots in the
 worktree's .local/shots/compare_*.png (off left, on right).
-Next: the user / Harry look at it on the Mac and Windows; distant cones' lamp shadows show as thin dashes.
+The user played a night cone challenge on the Mac: cones lit by the street lights and casting shadows, looks good.
+Next: Windows; distant cones' lamp shadows show as thin dashes.
 
 ### 2026-11-17 - street light shadows: shadow maps only, cheaper; headlight shadows removed (branch headlight-shadows)
 
