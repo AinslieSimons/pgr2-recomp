@@ -25,11 +25,12 @@
 //   strip (0x1D4A0: 12.5 m ahead, widening to 10 m each side). The strongest light takes the program's one light (c31, c33); the
 //   others' colour goes into the ambient at kSpill (an average cosine over a cone's seen side), with the road colour under it,
 //   darkened. A headlight whose way to a cone passes through another cone does not light it.
-// - At night each cone near the camera casts a shadow from its strongest street lights (up to kNightLights), the day's pass run
-//   with the sun turned to each lamp in turn; and one from each headlight that reaches it. A headlight is lower than a cone's tip,
-//   so its shadow can't be a projection (the tip would go to infinity): it is the band the cone hides from the lamp, worked out on
-//   the CPU (at a distance D from the lamp, the cone at d, its half width r (1 - hl (1 - d / D) / h)), to the beam's end, drawn
-//   with Begin/End in the same pass, each vertex's shade taking away only that lamp's share of the road's light there.
+// - At night each cone near the camera casts a shadow from its strongest street lights (up to kNightLights) and one from each
+//   headlight that reaches it, run from the day's pass. Each is the band the cone hides from that light on the road plane, worked out
+//   on the CPU (at a distance D from the light, the cone at d, its half width r (1 - hl (1 - d / D) / h)): a headlight is lower than
+//   a cone's tip, so its band never closes and is cut at the beam's end; a street light's closes. Drawn with Begin/End in the pass,
+//   each vertex with its own shade: a street light's shadow filled in where the headlights' beams fall on it, a headlight's taking
+//   away only that lamp's share of the road's light. A cone not upright (knocked over) keeps the game's flattened shadow per light.
 //
 // The lamps: each car's light table (car + 0xB68, 11 entries of 0x60) holds each lamp's world place (+0x30), way (+0x3C), colour
 // (+0x24) and whether it is lit (+0x5D present, +0x5C broken, +0x58 above 0.01, as 0x1C850). The headlights are entries 7 and 8,
@@ -73,9 +74,10 @@ constexpr uint32_t kCamera = 0x3CD804, kCameraRotation = 0xF0;  // its view rota
 constexpr uint32_t kLights = 0x2D97FC, kLightCount = 0x2D9800, kLightRecord = 0x54;
 constexpr uint32_t kLightRadius = 0x28, kLightFade = 0x2C, kLightColour = 0x24, kLightPlace = 0x38, kLightType = 0x50;
 constexpr uint32_t kCarList = 0x297390, kCarCount = 0x0C, kCars = 0x1C00, kCarStride = 0x6990;  // the race's cars
+constexpr uint32_t kCarRows = 0x14, kCarPlace = 0x44;  // a car's rows (x, y, z; 0x10 apart) and place
 constexpr uint32_t kCarDrawn = 0x1C900;          // thiscall on the car: al
 constexpr uint32_t kLampTable = 0xB68, kLampEntry = 0x60;  // a car's lamps
-constexpr uint32_t kLampColour = 0x24, kLampPlace = 0x30, kLampWay = 0x3C, kLampLevel = 0x58, kLampBroken = 0x5C, kLampPresent = 0x5D;
+constexpr uint32_t kLampColour = 0x24, kLampCarPlace = 0x48, kLampLevel = 0x58, kLampBroken = 0x5C, kLampPresent = 0x5D;
 constexpr uint32_t kConeHidden = 0x1945, kConeGround = 0x1948, kConeUp = 0x1838;  // its up axis (row 1)
 constexpr uint32_t kSetWorld = 0x1854F0;         // cdecl (matrix): SetTransform(world)
 constexpr uint32_t kBegin = 0x1C0D40, kEnd = 0x1C0D80, kVertexColour = 0x1C0CF0, kVertexData = 0x1C0C50;
@@ -93,7 +95,9 @@ constexpr float kBeamLength = 12.5f;        // a headlight's reach (0x1F2A0's st
 constexpr float kBeamFull = 0.65f;
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
 constexpr float kLampShadow = 0.25f;        // a headlight's share of the road's light at full beam (both lamps: 79 -> 45 of 255, measured)
-constexpr float kConeRadius = 0.3f, kConeHeight = 1.38f;  // the cone models' body (B1001AF1's vertices)
+constexpr float kConeRadius = 0.3f, kConeHeight = 1.38f;
+constexpr float kBeamFill = 0.7f;           // how much of a street light's cone shadow the headlights' beams fill in at full beam
+constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)  // the cone models' body (B1001AF1's vertices)
 constexpr float kNightShadow = 0.4f;        // the shade of a cone's shadow from a street light at full strength
 constexpr int kNightLights = 3;             // the street lights a cone casts shadows from, strongest first
 constexpr float kLowestLamp = 0.35f;        // a lamp's way to a cone at least this steep (its shadow at most ~2.7 x the cone's height)
@@ -239,18 +243,24 @@ void ReadHeadlights(X86Context& ctx) {
         return G<uint8_t>(e + kLampPresent) && !G<uint8_t>(e + kLampBroken) && F(e + kLampLevel) > 0.01f;
     };
     for (uint32_t k = 0; k < count; k++) {
+        // the player's car (the first) always, as in the bumper and bonnet views it is not drawn; the others when drawn (the race's
+        // list holds cars a cone challenge never shows, with their lamps lit). Each lamp is placed from its car-space place (+0x48)
+        // by the car's rows and place: the world place (+0x30) is not kept up for a car not drawn
         const uint32_t car = kCarList + kCars + k * kCarStride;
-        ctx.ecx = car;
-        if (!(kernel::CallGuest(ctx, kCarDrawn, {}) & 0xFF)) continue;
+        if (k > 0) {
+            ctx.ecx = car;
+            if (!(kernel::CallGuest(ctx, kCarDrawn, {}) & 0xFF)) continue;
+        }
+        const Vec r0 = V(car + kCarRows), r1 = V(car + kCarRows + 0x10), r2 = V(car + kCarRows + 0x20), at = V(car + kCarPlace);
         for (const uint32_t pair : {7u, 0u}) {
             const uint32_t a = car + kLampTable + pair * kLampEntry, b = a + kLampEntry;
             if (!lit(a) && !lit(b)) continue;
             for (const uint32_t e : {a, b}) {
                 if (!lit(e)) continue;
-                Vec way = V(e + kLampWay);
-                way.y = 0;
-                way = Normal(way);
-                g_headlights.push_back({V(e + kLampPlace), way, Colour(R32(e + kLampColour))});
+                const Vec p = V(e + kLampCarPlace);
+                const Vec place = Add(Add(Add(at, r0, p.x), r1, p.y), r2, p.z);
+                const Vec way = Normal({-r2.x, 0, -r2.z});  // cars face their local -z
+                g_headlights.push_back({place, way, Colour(R32(e + kLampColour))});
             }
             break;
         }
@@ -371,56 +381,69 @@ uint32_t Grey(float shade) {
     return 0xFF000000u | v << 16 | v << 8 | v;
 }
 
-// a cone's shadows from the headlights that reach it: for each, the band the cone hides from the lamp on the road plane under it,
-// from the cone to the beam's end, as a triangle strip in world space; each vertex's shade the lamp's share of the road's light
-// there taken away. Inside 0x360E0's state (FVF 0x42, multiply, depth writes off), with the world transform at identity.
-void HeadlightShadows(X86Context& ctx, uint32_t cone) {
-    const auto found = g_lit.find(cone);
-    if (found == g_lit.end() || !Upright(cone)) return;
-    const Vec base = V(cone + kConePlace);
-    const float ground = F(cone + kConeGround);
-    bool set = false;
-    uint16_t cull = 0;
-    for (const Lit& lit : found->second) {
-        if (lit.blocked || lit.strength <= 0.05f) continue;
-        const Headlight& h = g_headlights[lit.lamp];
-        const float hl = h.place.y - ground, dx = base.x - h.place.x, dz = base.z - h.place.z, d = std::sqrt(dx * dx + dz * dz);
-        if (hl <= 0.05f || d < 0.5f) continue;
+// the headlights' beams on a ground point, together (at most 1)
+float Beams(Vec at) {
+    float sum = 0;
+    for (const Headlight& h : g_headlights) sum += Beam(h, at);
+    return std::min(sum, 1.0f);
+}
+
+// A cone's shadow on the road plane under it from a point light: the band the cone hides from the light, as a triangle strip in
+// world space. At a distance D from the light (the cone at d, the light hl above the road), the way to the light crosses the cone
+// at height hl (1 - d / D), so the band's half width is r (1 - hl (1 - d / D) / h): from a light below the tip (a headlight) it
+// narrows but never closes, and ends where it is cut off; from one above it (a street light) it closes at d hl / (hl - h).
+// Drawn inside 0x360E0's state (FVF 0x42, multiply, depth writes off) with the world transform at identity and no culling; each
+// vertex's shade from shade(place).
+class Bands {
+public:
+    template <typename Shade>
+    void Draw(X86Context& ctx, uint32_t cone, Vec light, float cut, Shade shade) {
+        const Vec base = V(cone + kConePlace);
+        const float ground = F(cone + kConeGround), hl = light.y - ground;
+        const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
+        if (hl <= 0.05f || d < 0.5f) return;
+        float end = std::min(cut, d + 15.0f);
+        if (hl > kConeHeight) end = std::min(end, d * hl / (hl - kConeHeight));
+        if (end <= d + 0.1f) return;
+        Begin(ctx);
         const float ux = dx / d, uz = dz / d, vx = -uz, vz = ux;
-        // to where the beam ends along this way
-        const float along = ux * h.way.x + uz * h.way.z;
-        const float end = along > 0.1f ? std::min(kBeamLength / along, d + 15.0f) : d;
-        if (end <= d + 0.2f) continue;
-        if (!set) {
-            set = true;
-            if (!g_identity) {
-                g_identity = mem::AllocSystem(64, 16);
-                const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-                std::memcpy(&G<uint8_t>(g_identity), m, 64);
-            }
-            kernel::CallGuest(ctx, kSetWorld, {g_identity});
-            cull = kernel::G<uint16_t>(kCullModeCopy);
-            kernel::CallGuest(ctx, kSetCullMode, {0});  // the strip's winding then matters not
-        }
         static const float steps[] = {0, 0.3f, 0.8f, 1.6f, 3.0f, 5.0f, 8.0f, 12.0f, 1e9f};
         kernel::CallGuest(ctx, kBegin, {6});
         for (const float step : steps) {
-            const float D = std::min(d + step, end);
+            const float D = std::min(d + std::min(step, (end - d) * (step / 3.0f)), end);  // short bands sampled finer
             const float half = std::max(kConeRadius * (1 - hl * (1 - d / D) / kConeHeight), 0.0f);
             for (const float side : {-1.0f, 1.0f}) {
-                const Vec at{h.place.x + ux * D + vx * half * side, ground, h.place.z + uz * D + vz * half * side};
-                kernel::CallGuest(ctx, kVertexColour, {3, Grey(1.0f - kLampShadow * Beam(h, at))});
+                const Vec at{light.x + ux * D + vx * half * side, ground, light.z + uz * D + vz * half * side};
+                kernel::CallGuest(ctx, kVertexColour, {3, Grey(shade(at))});
                 kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(at.x), Bits(at.y), Bits(at.z), Bits(1.0f)});
             }
             if (D >= end) break;
         }
         kernel::CallGuest(ctx, kEnd, {});
     }
-    if (set) {
-        kernel::CallGuest(ctx, kSetCullMode, {cull});
-        kernel::G<uint16_t>(kCullModeCopy) = cull;
+    void Finish(X86Context& ctx) {
+        if (!set_) return;
+        kernel::CallGuest(ctx, kSetCullMode, {cull_});
+        kernel::G<uint16_t>(kCullModeCopy) = cull_;
+        set_ = false;
     }
-}
+
+private:
+    void Begin(X86Context& ctx) {
+        if (set_) return;
+        set_ = true;
+        if (!g_identity) {
+            g_identity = mem::AllocSystem(64, 16);
+            const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            std::memcpy(&G<uint8_t>(g_identity), m, 64);
+        }
+        kernel::CallGuest(ctx, kSetWorld, {g_identity});
+        cull_ = kernel::G<uint16_t>(kCullModeCopy);
+        kernel::CallGuest(ctx, kSetCullMode, {0});  // the strip's winding then matters not
+    }
+    bool set_ = false;
+    uint16_t cull_ = 0;
+};
 
 // a cone's shadows at night: from its strongest street lights (the sun turned to each lamp in turn), then from the headlights
 void NightShadows(X86Context& ctx, uint32_t cone) {
@@ -435,13 +458,34 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
         const Vec d = Sub(at, V(cam + 0xE0));
         if (Dot(d, d) > kNightShadowReach * kNightShadowReach) return;
     }
-    HeadlightShadows(ctx, cone);
     LampsAt(at, [&](const Lamp& lamp, float s) {
         if (s <= 0.05f || (found == kNightLights && best[kNightLights - 1].strength >= s)) return;
         int k = found < kNightLights ? found++ : kNightLights - 1;
         best[k] = {s, lamp.place};
         for (; k > 0 && best[k].strength > best[k - 1].strength; k--) std::swap(best[k], best[k - 1]);
     });
+    if (Upright(cone)) {
+        // drawn here: each street light's shadow, filled in where the headlights' beams fall on it; then each headlight's own,
+        // to its beam's end, taking away that lamp's share of the road's light
+        Bands bands;
+        for (int k = 0; k < found; k++) {
+            const float dark = best[k].strength * (1.0f - kNightShadow);
+            const Vec off = Sub(V(cone + kConePlace), best[k].place);
+            bands.Draw(ctx, cone, best[k].place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength, [&](Vec p) { return 1.0f - dark * (1.0f - kBeamFill * Beams(p)); });
+        }
+        if (const auto lit = g_lit.find(cone); lit != g_lit.end())
+            for (const Lit& l : lit->second) {
+                if (l.blocked || l.strength <= 0.05f) continue;
+                const Headlight& h = g_headlights[l.lamp];
+                const Vec b = V(cone + kConePlace);
+                const float dx = b.x - h.place.x, dz = b.z - h.place.z, d = std::sqrt(dx * dx + dz * dz);
+                const float along = d > 0 ? (dx * h.way.x + dz * h.way.z) / d : 0;
+                if (along <= 0.1f) continue;
+                bands.Draw(ctx, cone, h.place, kBeamLength / along, [&](Vec p) { return 1.0f - kLampShadow * Beam(h, p); });
+            }
+        bands.Finish(ctx);
+        return;
+    }
     if (!found) return;
     float sun[3];
     std::memcpy(sun, &G<uint8_t>(kSunWay), 12);

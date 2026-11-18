@@ -41,6 +41,20 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-18 - cone headlights: bumper and bonnet views; street light shadows filled in by the beams (branch cone-lighting)
+
+The user played it: visible from the outside views, not from the bumper or bonnet view; and the street lights' cone shadows did
+not change in the beam until the car was very close, then were clipped a little.
+- In the bumper and bonnet views the player's car is not drawn (0x1C900 false), so its lamps were skipped, and a lamp's world place
+  (+0x30) is not kept up then. Lamps are now placed from their car-space place (+0x48) by the car's rows (+0x14, x/y/z 0x10 apart:
+  world = place + x r0 + y r1 + z r2, matching +0x30 to 0.01 m when drawn) and place (+0x44), facing -r2. The first car (the
+  player's) always; others only when drawn (the race list holds cars a cone challenge never shows, with lamps lit: 8 lamps found).
+- The street lights' cone shadows were the game's flattened hull, one shade a draw: no beam could fill part of one. Upright cones'
+  street light shadows are now the same CPU band as the headlights' (it closes at d hl / (hl - h) for a light above the tip, at most
+  4 m long), each vertex's shade filled in by the headlights' beams there (0.7 at full beam). Knocked over cones keep the game's.
+- Night replay, read 1700: the near cone's two headlight bands kept, its street light shadow inside the beam mostly filled in where
+  it was a hard dark wedge. 0.05-0.09 ms a frame, 7-28 strips. Bumper/bonnet view in live play: for the user to check.
+
 ### 2026-11-17 - cones lit and shadowed by each car's headlights (branch cone-lighting)
 
 The user asked for cones lit by the cars' headlights, each lamp an independent shadow-casting light (research in the worktree's
