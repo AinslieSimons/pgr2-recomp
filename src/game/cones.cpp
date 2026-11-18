@@ -1,0 +1,354 @@
+// Cones (the cone challenges and the cones some events set out). The console lights and shades them weakly next to the port's
+// shadow mapped cars and its street light shadows; the cone_lighting setting (on by default) lights them as the city around them.
+//
+// How the game draws them (the cone list 0x288A18, a pointer per cone at +4, the count at +0x968; a cone's place at +0x1858):
+// - The update (0x35770) asks the road's collision mesh (0xC74D0) what is under each cone: its height (+0x1948), the road's colour
+//   there (+0x1954, ARGB, the lighting baked into the collision mesh, the night set's at night) and, by day, whether that road is
+//   in a building's shade (+0x1950).
+// - The bodies (0x35BF0, each cone through 0x34920, its model drawn by 0x34780) use vertex program B1001AF1: oD0 = c34 + c34.w x
+//   c33 x max(N.-c31, 0), N in view space; c31 the light's way in view space, c33 the light's colour (white, 0x28F91C), c34 the
+//   road colour under the cone /255 (+0.25 in camera views 3, 4 and 13) with w 1 in the sun, 0 in shade. The road colour already
+//   holds the sun, so a sunlit cone's shaded side is as bright as sunlit road and its lit side saturates: they look flat. At night
+//   c31 is the player's headlights' way to the cone where their beam reaches it (0x16EF0), else whatever was set last, and c33
+//   stays white: every cone is lit at full strength, glowing in the dark.
+// - The shadows (0x360E0 from the view at 0x17FDB0, by day only) flatten each cone onto the road along the sun (D3DXMatrixShadow,
+//   0x354B0) and draw it with Begin/End as a multiply of one shade: ambient / (ambient + sun), blended halfway to white (0x1AF80),
+//   about 0.78 against the city's own building shadows on the road of about 0.5.
+//
+// Here (cone_lighting on):
+// - By day the road colour G is split into sky and sun by the game's own shade s = ambient / (ambient + sun x sin elevation) per
+//   channel (0x49EEAC, 0x49EEA8, 0x49EE8C): c34 = G s, c33 = G (1 - s) / sin elevation, so a face turned up is the road's colour, a
+//   face in its own shade s of it, and one facing the sun brighter. A cone in a building's shade keeps the road colour (sky alone).
+// - The shadow's shade is cubed (0.78 to 0.47), as dark as the buildings' shadows on the road.
+// - At night a cone is lit by the street lights within reach (the light records at 0x2D97FC, strengths as 0x409E0 gives them,
+//   their radius scaled by street_light_reach) and the player's headlights (0x16EF0's beam, from 0x298C08): their colours summed,
+//   their ways averaged by strength; its ambient is the road colour under it, darkened. And each cone casts a shadow from its
+//   strongest street lights (up to kNightLights), the day's pass run at night with the sun turned to each lamp in turn.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
+
+#include "cpu/x86_ops.h"
+#include "kernel/kernel.h"
+#include "kernel/memory.h"
+
+namespace pgr2 {
+extern bool cone_lighting;           // src/common/game_info.cpp
+extern uint32_t street_light_reach;  // src/common/game_info.cpp: percent of each light's radius
+bool DrawingWaterReflection();       // src/game/planar_water.cpp
+}
+
+X86_EXTERN_FUNC(__imp__sub_00034920);
+X86_EXTERN_FUNC(__imp__sub_00034780);
+X86_EXTERN_FUNC(__imp__sub_000354B0);
+X86_EXTERN_FUNC(__imp__sub_001C0CF0);
+X86_EXTERN_FUNC(__imp__sub_00116690);
+
+namespace {
+using kernel::G;
+using kernel::R32;
+
+constexpr uint32_t kCones = 0x288A18;            // the cone list (thiscall object of 0x360E0 and 0x35BF0)
+constexpr uint32_t kShadowPass = 0x360E0;        // the cone shadows, thiscall on the list
+constexpr uint32_t kConeShadow = 0x354B0;        // one cone's shadow, thiscall on the cone
+constexpr uint32_t kFromModelDraw = 0x34E0C;     // 0x34920's call of the cone's model (0x34780) returns here
+constexpr uint32_t kFromShadowColour = 0x35763;  // 0x354B0's SetVertexDataColor(diffuse, shade) returns here
+constexpr uint32_t kFromViewSetup = 0x17FD8D;    // the view's call of 0x116690, just before its cone shadows by day
+constexpr uint32_t kSetVSConstant = 0x1BFEF0;    // fastcall (ecx register + 96, edx data; count of dwords)
+constexpr uint32_t kConeInShade = 0x1950, kConePlace = 0x1858, kConeRoad = 0x1954;
+constexpr uint32_t kSunWay = 0x49EE8C, kSunColour = 0x49EEA8, kAmbient = 0x49EEAC, kNight = 0x49EF6C;
+constexpr uint32_t kCamera = 0x3CD804, kCameraRotation = 0xF0;  // its view rotation's columns at +0xF0, +0x100, +0x110
+constexpr uint32_t kLights = 0x2D97FC, kLightCount = 0x2D9800, kLightRecord = 0x54;
+constexpr uint32_t kLightRadius = 0x28, kLightFade = 0x2C, kLightColour = 0x24, kLightPlace = 0x38, kLightType = 0x50;
+constexpr uint32_t kHeadlights = 0x2973B0;       // the player's headlight beam (0x16EF0's object: place +0x1858, axes +0x1828, +0x1848)
+constexpr uint32_t kHeadlightPlace = 0x298C08;
+constexpr float kHeadlightReach = 30.0f;         // as 0x34920 asks 0x16EF0
+constexpr uint32_t kRegLight = 0x7F, kRegColour = 0x81, kRegAmbient = 0x82;  // c31, c33, c34
+constexpr uint32_t kGameLightColour = 0x28F91C;  // the game's c33 (white), which 0x35BF0 leaves set by day for what follows
+
+// tuning
+constexpr float kDayShadowPower = 3.0f;     // the shadow's shade cubed: 0.78 (the console's) to 0.47
+constexpr float kNightAmbient = 0.5f;       // a cone's ambient at night, of the road colour under it
+constexpr float kLampStrength = 0.8f;       // a street light's colour at full strength on a cone
+constexpr float kHeadlightStrength = 0.9f;  // the headlights' at full strength
+constexpr float kNightShadow = 0.4f;        // the shade of a cone's shadow from a street light at full strength
+constexpr int kNightLights = 3;             // the street lights a cone casts shadows from, strongest first
+constexpr float kLowestLamp = 0.35f;        // a lamp's way to a cone at least this steep (its shadow at most ~2.7 x the cone's height)
+constexpr float kNightShadowReach = 60.0f;  // street light shadows only on cones this near the camera (m)
+
+struct Vec {
+    float x = 0, y = 0, z = 0;
+};
+float F(uint32_t va) {
+    const uint32_t v = R32(va);
+    float f;
+    std::memcpy(&f, &v, 4);
+    return f;
+}
+void WF(uint32_t va, float f) {
+    uint32_t v;
+    std::memcpy(&v, &f, 4);
+    kernel::W32(va, v);
+}
+Vec V(uint32_t va) { return {F(va), F(va + 4), F(va + 8)}; }
+Vec Sub(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec Add(Vec a, Vec b, float k) { return {a.x + b.x * k, a.y + b.y * k, a.z + b.z * k}; }
+float Dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec Normal(Vec a) {
+    const float l = std::sqrt(Dot(a, a));
+    return l > 0 ? Vec{a.x / l, a.y / l, a.z / l} : Vec{0, -1, 0};
+}
+// ARGB as r g b in 0..1
+Vec Colour(uint32_t argb) { return {float(argb >> 16 & 0xFF) / 255.0f, float(argb >> 8 & 0xFF) / 255.0f, float(argb & 0xFF) / 255.0f}; }
+
+float Reach() { return float(std::clamp<uint32_t>(pgr2::street_light_reach, 50, 400)) / 100.0f; }
+
+// the street lights that cast (types 2 and 3), copied out of the records once a light set and reach, in a grid of cells as wide as
+// the farthest reach, so a cone looks only at the lamps in its cell and the eight around it
+struct Lamp {
+    Vec place, colour;
+    float radius, fade;
+};
+struct Lamps {
+    uint32_t records = 0, count = 0;
+    float reach = 0, cell = 1;
+    std::vector<Lamp> all;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> grid;
+};
+Lamps g_lamps;
+
+uint64_t Cell(float x, float z, float cell) {
+    return uint64_t(uint32_t(int32_t(std::floor(x / cell)))) << 32 | uint32_t(int32_t(std::floor(z / cell)));
+}
+
+const Lamps& TheLamps(float reach) {
+    Lamps& l = g_lamps;
+    const uint32_t records = R32(kLights), count = std::min<uint32_t>(R32(kLightCount), 65536);
+    if (records == l.records && count == l.count && reach == l.reach) return l;
+    l.records = records, l.count = count, l.reach = reach;
+    l.all.clear();
+    l.grid.clear();
+    for (uint32_t i = 0; records && i < count; i++) {
+        const uint32_t rec = records + i * kLightRecord, type = R32(rec + kLightType) & 0x1F;
+        if (type != 2 && type != 3) continue;
+        l.all.push_back({V(rec + kLightPlace), Colour(R32(rec + kLightColour)), F(rec + kLightRadius) * reach, F(rec + kLightFade) * reach});
+    }
+    l.cell = 1;
+    for (const Lamp& lamp : l.all) l.cell = std::max(l.cell, lamp.radius);
+    for (uint32_t i = 0; i < l.all.size(); i++) l.grid[Cell(l.all[i].place.x, l.all[i].place.z, l.cell)].push_back(i);
+    return l;
+}
+
+// each lamp reaching a point, with its strength as 0x409E0 gives it for an upward surface but without its cosine (the cone's own
+// normals take the light's way): 1 within radius - fade, falling to 0 at the radius
+template <typename Each>
+void LampsAt(Vec at, Each each) {
+    const Lamps& l = TheLamps(Reach());
+    const int32_t cx = int32_t(std::floor(at.x / l.cell)), cz = int32_t(std::floor(at.z / l.cell));
+    for (int32_t x = cx - 1; x <= cx + 1; x++)
+        for (int32_t z = cz - 1; z <= cz + 1; z++) {
+            const auto found = l.grid.find(uint64_t(uint32_t(x)) << 32 | uint32_t(z));
+            if (found == l.grid.end()) continue;
+            for (const uint32_t i : found->second) {
+                const Lamp& lamp = l.all[i];
+                const Vec d = Sub(lamp.place, at);
+                if (d.y < 0) continue;
+                const float dist2 = Dot(d, d);
+                if (dist2 > lamp.radius * lamp.radius) continue;
+                const float full = lamp.radius - lamp.fade, dist = std::sqrt(dist2);
+                const float s = dist <= full ? 1.0f : lamp.fade > 0 ? std::max(0.0f, 1.0f - (dist - full) / lamp.fade) : 0.0f;
+                if (s > 0) each(lamp, s);
+            }
+        }
+}
+
+// the player's headlights on a point, as 0x16EF0: within 30 m, ahead in a wedge twice as long as wide, strongest at mid reach
+float HeadlightStrength(Vec at) {
+    const Vec d = Sub(at, V(kHeadlights + kConePlace));
+    if (std::fabs(d.x) >= kHeadlightReach || std::fabs(d.z) >= kHeadlightReach) return 0;
+    const float side = std::fabs(Dot(d, V(kHeadlights + 0x1828))) * 2.0f, ahead = -Dot(d, V(kHeadlights + 0x1848));
+    if (ahead <= 0 || ahead <= side) return 0;
+    return std::clamp((ahead - side) * (kHeadlightReach - ahead) * 2.0f / (ahead * kHeadlightReach), 0.0f, 1.0f);
+}
+
+// a world way into the view's space, as 0x35BF0 turns the sun for c31
+Vec ToView(Vec w) {
+    const uint32_t cam = R32(kCamera);
+    if (!cam) return w;
+    const uint32_t m = cam + kCameraRotation;
+    return {F(m) * w.x + F(m + 0x10) * w.y + F(m + 0x20) * w.z, F(m + 4) * w.x + F(m + 0x14) * w.y + F(m + 0x24) * w.z,
+            F(m + 8) * w.x + F(m + 0x18) * w.y + F(m + 0x28) * w.z};
+}
+
+uint32_t g_upload = 0;  // guest memory for the constants pushed
+void Push(X86Context& ctx, uint32_t reg, const float (&v)[4]) {
+    if (!g_upload) g_upload = mem::AllocSystem(16, 16);
+    std::memcpy(&G<uint8_t>(g_upload), v, 16);
+    ctx.ecx = reg;
+    ctx.edx = g_upload;
+    kernel::CallGuest(ctx, kSetVSConstant, {4});  // one constant; every register put back
+}
+
+// the camera views in which 0x34920 adds 0.25 to a cone's ambient
+bool BrightView() {
+    const uint32_t cam = R32(kCamera);
+    if (!cam || !R32(cam + 0x10)) return false;
+    const uint32_t view = R32(R32(cam + 0x10) + 0x128);
+    return view == 3 || view == 4 || view == 13;
+}
+
+// the cone's light colour, ambient and (at night) light way, in place of the game's, just before its model is drawn
+void LightCone(X86Context& ctx, uint32_t cone) {
+    const uint32_t ecx = ctx.ecx, edx = ctx.edx;
+    Vec road = Colour(R32(cone + kConeRoad));
+    if (BrightView()) road = Add(road, {1, 1, 1}, 0.25f);
+    const float g[3] = {road.x, road.y, road.z};
+    float ambient[4], colour[4] = {0, 0, 0, 1};
+    if (R32(kNight) != 1) {
+        // the game's shade per channel, as 0x354B0 works it out (bytes; the sum saturates)
+        const Vec sun = Colour(R32(kSunColour)), sky = Colour(R32(kAmbient));
+        const float lift = std::max(-F(kSunWay + 4), 0.2f), sk[3] = {sky.x, sky.y, sky.z}, sn[3] = {sun.x, sun.y, sun.z};
+        const bool shaded = G<uint8_t>(cone + kConeInShade) != 0;
+        for (int c = 0; c < 3; c++) {
+            const float s = sk[c] > 0 ? std::clamp(sk[c] / std::min(sk[c] + sn[c] * lift, 1.0f), 0.2f, 1.0f) : 1.0f;
+            ambient[c] = shaded ? g[c] : g[c] * s;  // in shade the road colour is sky alone
+            colour[c] = g[c] * (1.0f - s) / lift;
+        }
+        ambient[3] = shaded ? 0.0f : 1.0f;
+    } else {
+        // the street lights within reach and the headlights
+        const Vec at = V(cone + kConePlace);
+        Vec way{}, light{};
+        LampsAt(at, [&](const Lamp& lamp, float s) {
+            way = Add(way, Normal(Sub(at, lamp.place)), s * (lamp.colour.x + lamp.colour.y + lamp.colour.z));
+            light = Add(light, lamp.colour, s * kLampStrength);
+        });
+        if (const float h = HeadlightStrength(at); h > 0) {
+            way = Add(way, Normal(Sub(at, V(kHeadlightPlace))), h * 3.0f);
+            light = Add(light, {1, 1, 1}, h * kHeadlightStrength);
+        }
+        const Vec v = ToView(Normal(Dot(way, way) > 0 ? way : Vec{0, -1, 0}));
+        const float light_way[4] = {v.x, v.y, v.z, 0};
+        Push(ctx, kRegLight, light_way);
+        colour[0] = std::min(light.x, 2.0f), colour[1] = std::min(light.y, 2.0f), colour[2] = std::min(light.z, 2.0f);
+        for (int c = 0; c < 3; c++) ambient[c] = g[c] * kNightAmbient;
+        ambient[3] = 1;
+    }
+    Push(ctx, kRegColour, colour);
+    Push(ctx, kRegAmbient, ambient);
+    ctx.ecx = ecx, ctx.edx = edx;
+}
+
+uint32_t g_cone = 0;        // the cone 0x34920 is drawing
+bool g_night_pass = false;  // our run of the shadow pass at night
+bool g_inner = false;       // our own calls of 0x354B0
+uint32_t g_shade = 0;       // at night, the shade 0x354B0's draw takes in place of its own (0: its own, to the power)
+
+// a byte channel to a power
+uint32_t PowerChannel(uint32_t v, float p) { return uint32_t(std::lround(std::pow(float(v) / 255.0f, p) * 255.0f)); }
+
+// a cone's shadows from its strongest street lights: the sun turned to each lamp in turn
+void NightShadows(X86Context& ctx, uint32_t cone) {
+    struct Strong {
+        float strength;
+        Vec place;
+    };
+    Strong best[kNightLights];
+    int found = 0;
+    const Vec at = V(cone + kConePlace);
+    if (const uint32_t cam = R32(kCamera); cam) {
+        const Vec d = Sub(at, V(cam + 0xE0));
+        if (Dot(d, d) > kNightShadowReach * kNightShadowReach) return;
+    }
+    LampsAt(at, [&](const Lamp& lamp, float s) {
+        if (s <= 0.05f || (found == kNightLights && best[kNightLights - 1].strength >= s)) return;
+        int k = found < kNightLights ? found++ : kNightLights - 1;
+        best[k] = {s, lamp.place};
+        for (; k > 0 && best[k].strength > best[k - 1].strength; k--) std::swap(best[k], best[k - 1]);
+    });
+    if (!found) return;
+    float sun[3];
+    std::memcpy(sun, &G<uint8_t>(kSunWay), 12);
+    const uint8_t shaded = G<uint8_t>(cone + kConeInShade);
+    G<uint8_t>(cone + kConeInShade) = 0;  // set by day only: at night a cone has the lamps wherever it stands
+    const uint32_t ecx = ctx.ecx;
+    g_inner = true;
+    for (int k = 0; k < found; k++) {
+        Vec d = Normal(Sub(at, best[k].place));
+        if (d.y > -kLowestLamp) {
+            const float flat = std::sqrt(std::max(d.x * d.x + d.z * d.z, 1e-6f)), keep = std::sqrt(1 - kLowestLamp * kLowestLamp) / flat;
+            d = {d.x * keep, -kLowestLamp, d.z * keep};
+        }
+        WF(kSunWay, d.x), WF(kSunWay + 4, d.y), WF(kSunWay + 8, d.z);
+        const uint32_t shade = uint32_t(std::lround((1.0f - best[k].strength * (1.0f - kNightShadow)) * 255.0f));
+        g_shade = 0xFF000000u | shade << 16 | shade << 8 | shade;
+        ctx.ecx = cone;
+        kernel::CallGuest(ctx, kConeShadow, {});
+    }
+    g_inner = false;
+    g_shade = 0;
+    ctx.ecx = ecx;
+    G<uint8_t>(cone + kConeInShade) = shaded;
+    std::memcpy(&G<uint8_t>(kSunWay), sun, 12);
+}
+
+}  // namespace
+
+// a cone's body (thiscall on the cone)
+X86_FUNC(sub_00034920) {
+    g_cone = ctx.ecx;
+    __imp__sub_00034920(ctx, base);
+    g_cone = 0;
+}
+
+// a cone's model drawn (thiscall on the model): from 0x34920, its light set first
+X86_FUNC(sub_00034780) {
+    const bool ours = pgr2::cone_lighting && g_cone && R32(ctx.esp) == kFromModelDraw;
+    if (ours) LightCone(ctx, g_cone);
+    __imp__sub_00034780(ctx, base);
+    if (!ours) return;
+    // the game's light colour back for the draws after the cones (c31 and c34 the game sets again after its loop)
+    const uint32_t eax = ctx.eax, ecx = ctx.ecx, edx = ctx.edx;
+    ctx.ecx = kRegColour;
+    ctx.edx = kGameLightColour;
+    kernel::CallGuest(ctx, kSetVSConstant, {4});
+    ctx.eax = eax, ctx.ecx = ecx, ctx.edx = edx;
+}
+
+// a cone's shadow (thiscall on the cone; ret): by day the game's; in our night pass one a street light
+X86_FUNC(sub_000354B0) {
+    if (g_night_pass && !g_inner) {
+        NightShadows(ctx, ctx.ecx);
+        ctx.esp += 4;  // ret
+        return;
+    }
+    __imp__sub_000354B0(ctx, base);
+}
+
+// SetVertexDataColor (register, ARGB; ret 8): the shadow's shade, to the power by day, the street light's at night
+X86_FUNC(sub_001C0CF0) {
+    if (pgr2::cone_lighting && R32(ctx.esp) == kFromShadowColour) {
+        uint32_t v = R32(ctx.esp + 8);
+        if (g_shade) v = g_shade;
+        else v = (v & 0xFF000000u) | PowerChannel(v >> 16 & 0xFF, kDayShadowPower) << 16 | PowerChannel(v >> 8 & 0xFF, kDayShadowPower) << 8 |
+                 PowerChannel(v & 0xFF, kDayShadowPower);
+        kernel::W32(ctx.esp + 8, v);
+    }
+    __imp__sub_001C0CF0(ctx, base);
+}
+
+// called by the view (0x17FCC0) just before its cone shadows, which it draws by day only: at night ours, from the street lights.
+// Not into the water's reflection, where the road under the cones is not seen.
+X86_FUNC(sub_00116690) {
+    const bool from_view = R32(ctx.esp) == kFromViewSetup;
+    __imp__sub_00116690(ctx, base);
+    if (!from_view || !pgr2::cone_lighting || R32(kNight) != 1 || pgr2::DrawingWaterReflection()) return;
+    g_night_pass = true;
+    const uint32_t ecx = ctx.ecx;
+    ctx.ecx = kCones;
+    kernel::CallGuest(ctx, kShadowPass, {});
+    ctx.ecx = ecx;
+    g_night_pass = false;
+}

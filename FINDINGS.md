@@ -407,6 +407,21 @@ The disc has no particle or effect data (no file or string names smoke or partic
   a larger population (the 50 at 0x232ED and the list cap 0x32 in 0xF8C00), since longer lives with the same 50 make a
   thinner trail; the pool at 0x3CFAA8 holds all wheels' particles and its size is not yet read.
 
+## Cones
+
+- List 0x288A18 (pointers at +4, count +0x968); a cone's place +0x1858, ground height +0x1948, road colour under it
+  +0x1954 (ARGB from the collision query 0xC74D0, the sun baked in; the night set's at night), in a building's shade
+  +0x1950 (day only), within 200 m +0x1951. Update 0x35770.
+- Bodies: 0x35BF0, each through 0x34920, model 0x34780; program B1001AF1: oD0 = c34 + c34.w c33 max(N.-c31, 0), N and
+  c31 in view space. c33 white (0x28F91C), c34 the road colour /255 (+0.25 in camera views 3, 4, 13), w 0 in shade.
+  At night c31 is the headlights' way where 0x16EF0 (the beam: 30 m, a 2:1 wedge) reaches the cone, else left over.
+- Shadows: 0x360E0 from the view at 0x17FDB0, day only; 0x354B0 flattens the cone along the sun (D3DXMatrixShadow
+  into SetTransform(6)) and draws it with Begin/End (FVF 0x42, multiply, polygon offset) in the shade
+  ambient / (ambient + sun) blended halfway to white (0x1AF80): about 0.8 of the road.
+- Street light records 0x2D97FC (0x54 each, count 0x2D9800): place +0x38, colour +0x24, radius +0x28, fade +0x2C,
+  type +0x50 (& 0x1F: 2, 3 cast); strength 0x409E0 (point, normal).
+- The port's cone_lighting: src/game/cones.cpp (PROGRESS.md, 2026-11-17).
+
 ## The gearbox
 
 - **[PGR2]** The player's gear is the signed byte at 0x29DACA + car x 0x6990 (the gearbox 0x29DAB0, +0x1A; -1 reverse,

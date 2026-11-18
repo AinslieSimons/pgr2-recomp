@@ -35,9 +35,34 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Release 1.0 (2026-10-22): the launcher built by .github/workflows/release.yml on a tag v*; 1.0.1 the same day; 1.0.2 on 2026-10-23 (radio, replays); 1.0.3 on 2026-10-25 (Paris, radio volume, pedals, mirror, profiles, media patched discs); 1.1.0 on 2026-10-26 (your music, sharp text and HUD, Nurburgring sky, shader cache, Quit game); 1.2.0 on 2026-10-29 (launcher updates, PC Settings page, wheels, mirror); 1.3.0 on 2026-10-31 (languages); 1.4.0 on 2026-10-31 (sharpening, MSAA and FXAA separate)
 - Night street light shadows (2026-11-17): each lamp casts the car's shadow map (F1 > street_light_shadows, Recomp > Detail;
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
+- Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
+  city-dark shadows by day, lit and shadowed by street lights at night; Mac checked, Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
+
+### 2026-11-17 - cones lit and shadowed as the city (branch cone-lighting)
+
+The user: cones in the cone challenges cast no shadows and look unlit, day and night. Recorded a Sydney cone challenge
+(`.local/replay/cones.pad` in the worktree). On Metal the port drew exactly what the game asks (FINDINGS.md, "Cones"):
+- Shadows by day: 0x360E0 (from the view at 0x17FDB0, day only) flattens each cone onto the road along the sun
+  (D3DXMatrixShadow in 0x354B0) and draws it with Begin/End, a multiply of ambient / (ambient + sun) blended halfway
+  to white (0x1AF80): 0.80 of the road where the city's baked building shadows are about 0.5. Present, correct shape,
+  just faint (measured against a run with the draws left out). None at night.
+- Bodies: vertex program B1001AF1, oD0 = c34 + c34.w c33 max(N.-c31, 0). c34 is the road colour under the cone (0x1954,
+  from the collision query 0xC74D0, sun already in it), c33 white: the shaded side is as bright as sunlit road, the lit
+  side saturates, so they look flat. At night c31 is the headlights' way (0x16EF0) or the last one set, c33 white:
+  every cone glows.
+src/game/cones.cpp (setting cone_lighting, PGR2_CONE_LIGHTING): by day the road colour is split into sky and sun by
+the game's own shade (c34 = G s, c33 = G (1 - s) / sin elevation) and the shadow shade is cubed (0.80 -> 0.54 of the
+road, measured); cones in a building's shade (0x1950) keep the console's. At night cones are lit by the street lights
+in reach (the light records, strengths as 0x409E0, street_light_reach) and the headlights, ambient half the road
+colour, and the day pass runs again (from 0x116690's return in the view) with the sun turned to each cone's 3
+strongest lamps, cones within 60 m. Constants are pushed through 0x1BFEF0 (count in dwords: 1 wrote nothing) before
+the model draw (0x34780 from 0x34E0C), c33 put back after.
+Cost (host time of the hooks): 0.013 ms a frame by day, 0.07-0.15 ms at night (6-26 lamp shadows). Screenshots in the
+worktree's .local/shots/compare_*.png (off left, on right).
+Next: the user / Harry look at it on the Mac and Windows; distant cones' lamp shadows show as thin dashes.
 
 ### 2026-11-17 - street light shadows: shadow maps only, cheaper; headlight shadows removed (branch headlight-shadows)
 

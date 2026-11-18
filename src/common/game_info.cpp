@@ -11,7 +11,7 @@
 void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
-extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting;
+extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting;
 extern uint32_t fov_percent, draw_distance_percent, car_detail;
 extern bool mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -77,6 +77,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_BAKED_AO"); e) pgr2::baked_ao = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_STREET_SHADOWS"); e) pgr2::street_light_shadows = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_STREET_REACH"); e) pgr2::street_light_reach = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_CONE_LIGHTING"); e) pgr2::cone_lighting = *e == '1';
     if (const char* e = std::getenv("PGR2_SMOKE"); e) pgr2::smoke_duration = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_DENSITY"); e) pgr2::smoke_density = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
@@ -91,6 +92,7 @@ uint32_t race_fps = 30;  // the frame rate of races, 30 as on the console (src/g
 bool cpu_car_shadows = true;  // every car with the followed car's sun shadow (src/game/car_shadows.cpp)
 uint32_t street_light_reach = 200;  // street lights' shadow reach, percent of each light's radius (src/game/night_shadows.cpp)
 uint32_t street_light_shadows = 1;  // the street lights' car shadows: 0 as the console, 1 (default) shadow maps (src/game/night_shadows.cpp)
+bool cone_lighting = true;  // cones lit and shaded as the city around them, by day and by the street lights at night (src/game/cones.cpp)
 bool menus_4x3 = true;   // the menus at 4:3 with bars each side on a widescreen frame (src/game/hooks.cpp)
 bool skip_intro = false;  // no intro movies at start (src/game/hooks.cpp)
 bool hide_hud = false;    // no race HUD, for screenshots (src/game/hooks.cpp)
@@ -182,6 +184,8 @@ const app::GameInfo app::kGame = {
                  "At night: 1 (default) the day's shadow map from each street lamp, the car's true shape, costs some frame rate; 0 as the console (hard edged); at once."},
                 {"street_light_reach", nullptr, &pgr2::street_light_reach, "Street light shadow reach (%)",
                  "200 by default (100 the console's): each street light's radius for its car shadows, 50 to 400; more lights cast, and farther; at once."},
+                {"cone_lighting", &pgr2::cone_lighting, nullptr, "Cone lighting",
+                 "On by default: cones are shaded by the sun with shadows as dark as the buildings', and at night lit by the street lights and your headlights and cast shadows from the lamps; off, as the console (flat, faint shadows by day, none at night); at once."},
                 {"baked_ao", nullptr, &pgr2::baked_ao, "Baked ambient occlusion (%)",
                  "60 by default, 0 off: the city's ambient occlusion, ray traced in the background as streets are first seen and kept in metalcache/ao; macOS (Metal) only; at once."},
                 {"smoke_duration", nullptr, &pgr2::smoke_duration, "Tyre smoke duration (%)",
