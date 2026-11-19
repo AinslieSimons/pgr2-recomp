@@ -95,9 +95,11 @@ constexpr float kBeamLength = 12.5f;        // a headlight's reach (0x1F2A0's st
 constexpr float kBeamFull = 0.65f;
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
 constexpr float kLampShadow = 0.25f;        // a headlight's share of the road's light at full beam (both lamps: 79 -> 45 of 255, measured)
-constexpr float kConeRadius = 0.3f, kConeHeight = 1.38f;
+// the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
+// from 0.268 m across at 0.097 m up to a flat top 0.109 m across at 0.976 m; not scaled by the cone's matrix
+constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 0.976f, kTopRadius = 0.109f;
 constexpr float kBeamFill = 0.7f;           // how much of a street light's cone shadow the headlights' beams fill in at full beam
-constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)  // the cone models' body (B1001AF1's vertices)
+constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)
 constexpr float kNightShadow = 0.4f;        // the shade of a cone's shadow from a street light at full strength
 constexpr int kNightLights = 3;             // the street lights a cone casts shadows from, strongest first
 constexpr float kLowestLamp = 0.35f;        // a lamp's way to a cone at least this steep (its shadow at most ~2.7 x the cone's height)
@@ -216,7 +218,14 @@ uint32_t ConeCount() { return std::min<uint32_t>(R32(kCones + 4 + 0x968), 0x258)
 uint32_t ConeAt(uint32_t i) { return R32(kCones + 4 + i * 4); }
 bool Upright(uint32_t cone) { return !G<uint8_t>(cone + kConeHidden) && F(cone + kConeUp + 4) > 0.9f; }
 
-// whether the way from a lamp to a point on a cone passes through another cone (each a cone of kConeRadius at its ground)
+// a cone's radius at a height over its ground (0 above its top)
+float ConeRadius(float y) {
+    if (y < 0 || y > kConeTop) return 0;
+    if (y < kBaseTop) return kBaseRadius;
+    return kBodyRadius + (kTopRadius - kBodyRadius) * (y - kBaseTop) / (kConeTop - kBaseTop);
+}
+
+// whether the way from a lamp to a point on a cone passes through another cone
 bool Blocked(const Headlight& l, uint32_t cone, Vec to, const std::vector<uint32_t>& others) {
     for (const uint32_t o : others) {
         if (o == cone) continue;
@@ -227,8 +236,7 @@ bool Blocked(const Headlight& l, uint32_t cone, Vec to, const std::vector<uint32
         if (t <= 0 || t >= 1) continue;
         const float px = l.place.x + gx * t - c.x, pz = l.place.z + gz * t - c.z;
         const float y = l.place.y + (to.y - l.place.y) * t - F(o + kConeGround);
-        if (y < 0 || y > kConeHeight) continue;
-        const float r = kConeRadius * (1 - y / kConeHeight);
+        const float r = ConeRadius(y);
         if (px * px + pz * pz < r * r) return true;
     }
     return false;
@@ -274,7 +282,7 @@ void ReadHeadlights(X86Context& ctx) {
             if (const uint32_t c = ConeAt(i); c && Upright(c) && Beam(h, V(c + kConePlace)) > 0) near.push_back(c);
         for (const uint32_t c : near) {
             Vec mid = V(c + kConePlace);
-            mid.y += kConeHeight * 0.4f;
+            mid.y += kConeTop * 0.5f;
             g_lit[c].push_back({l, Beam(h, mid), Blocked(h, c, mid, near)});
         }
     }
@@ -327,7 +335,7 @@ void LightCone(X86Context& ctx, uint32_t cone) {
     } else {
         // the street lights within reach and the headlights: the strongest as the program's light, the rest spilled into the ambient
         Vec at = V(cone + kConePlace);
-        at.y += kConeHeight * 0.4f;
+        at.y += kConeTop * 0.5f;
         Vec best_way{0, -1, 0}, best{}, spill{};
         float best_level = 0;
         auto add = [&](Vec way, Vec c) {
@@ -396,28 +404,57 @@ float Beams(Vec at) {
 // vertex's shade from shade(place).
 class Bands {
 public:
+    // the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its
+    // level slices, a circle of the slice's radius moved away from the light and grown by hl / (hl - y), together.
+    // Drawn from the cone's middle along the way from the light as rows across, to cut metres from the light at most
     template <typename Shade>
     void Draw(X86Context& ctx, uint32_t cone, Vec light, float cut, Shade shade) {
         const Vec base = V(cone + kConePlace);
         const float ground = F(cone + kConeGround), hl = light.y - ground;
         const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
         if (hl <= 0.05f || d < 0.5f) return;
-        float end = std::min(cut, d + 15.0f);
-        if (hl > kConeHeight) end = std::min(end, d * hl / (hl - kConeHeight));
+        // the slices: from the ground to the top, or to just under the light (higher ones' shadows go off to the horizon)
+        constexpr int kSlices = 24;
+        const float top = std::min(kConeTop, hl * 0.97f);
+        float centre[kSlices + 1], radius[kSlices + 1], far = 0;
+        for (int i = 0; i <= kSlices; i++) {
+            const float y = top * i / kSlices, grow = hl / (hl - y);
+            centre[i] = d * grow, radius[i] = ConeRadius(y) * grow;
+            far = std::max(far, centre[i] + radius[i]);
+        }
+        const bool closed = hl > kConeTop && far < cut;  // the whole shadow drawn: a round end, the top's
+        const float end = std::min({closed ? far : cut, d + 15.0f});
         if (end <= d + 0.1f) return;
+        auto half = [&](float D) {
+            float h = 0;
+            for (int i = 0; i <= kSlices; i++)
+                if (const float off = D - centre[i]; std::abs(off) < radius[i]) h = std::max(h, std::sqrt(radius[i] * radius[i] - off * off));
+            return h;
+        };
+        // rows: closer together near the cone, and round the end
+        float rows[24];
+        int n = 0;
+        static const float steps[] = {0, 0.3f, 0.8f, 1.6f, 3.0f, 5.0f, 8.0f, 12.0f};
+        const float cap = closed ? radius[kSlices] : 0.0f, body = std::max(end - cap, d);
+        for (const float step : steps) {
+            const float D = d + std::min(step, (body - d) * (step / 3.0f));
+            if (D >= body) break;
+            rows[n++] = D;
+        }
+        if (closed)
+            for (int k = 0; k <= 6; k++) rows[n++] = body + (end - body) * std::sin(k * 0.2618f);  // to 90 degrees in 15s
+        else
+            rows[n++] = end;
         Begin(ctx);
         const float ux = dx / d, uz = dz / d, vx = -uz, vz = ux;
-        static const float steps[] = {0, 0.3f, 0.8f, 1.6f, 3.0f, 5.0f, 8.0f, 12.0f, 1e9f};
         kernel::CallGuest(ctx, kBegin, {6});
-        for (const float step : steps) {
-            const float D = std::min(d + std::min(step, (end - d) * (step / 3.0f)), end);  // short bands sampled finer
-            const float half = std::max(kConeRadius * (1 - hl * (1 - d / D) / kConeHeight), 0.0f);
+        for (int r = 0; r < n; r++) {
+            const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
             for (const float side : {-1.0f, 1.0f}) {
-                const Vec at{light.x + ux * D + vx * half * side, ground, light.z + uz * D + vz * half * side};
+                const Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
                 kernel::CallGuest(ctx, kVertexColour, {3, Grey(shade(at))});
                 kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(at.x), Bits(at.y), Bits(at.z), Bits(1.0f)});
             }
-            if (D >= end) break;
         }
         kernel::CallGuest(ctx, kEnd, {});
     }

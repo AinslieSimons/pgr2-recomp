@@ -41,6 +41,20 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-18 - cone shadows shaped by the cone model's real outline: a flat top, not a point (branch cone-lighting)
+
+The user played it: good, but the street lights' cone shadows ended in sharp points, odd for cones with flat tops.
+- Measured B1001AF1's vertices (stream 0 by the draw's indices; the cone's matrix rows are of length 1, so not scaled): a square
+  base 0.1 m high (0.28 m to a side's middle), then a body from 0.268 m across at 0.097 m to a flat top 0.109 m across at 0.976 m.
+  The 1.38 m point used so far is the game's shadow pyramid (0x354B0's vertices), not the model.
+- `Bands::Draw` now takes the cone's profile (`ConeRadius`): the ground shadow is the union of each level slice's circle moved
+  away from the light and grown by hl / (hl - y), 24 slices, sampled in rows across. From a street light it ends round, at the
+  top's own circle; from a headlight (below the top) it spreads with distance, as a low lamp's shadow does. The occlusion test
+  (`Blocked`) and the point a cone is lit at (half its height) use the same profile.
+- Night replay at read 1700: the street light shadow in front of the near cone now ends square and blunt and is shorter (0.98 m
+  cone, not 1.38). The frames are otherwise the same; one 1 s hitch in the run was the drawable wait, no CPU or shader work.
+- Next: lighting cones from every light at once (each its own way), rather than the strongest plus spill into the ambient.
+
 ### 2026-11-18 - cone headlights: bumper and bonnet views; street light shadows filled in by the beams (branch cone-lighting)
 
 The user played it: visible from the outside views, not from the bumper or bonnet view; and the street lights' cone shadows did
