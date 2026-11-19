@@ -24,6 +24,7 @@ void WaterDraw(const gpu::State& s, gpu::DrawAdjust& adjust);          // src/ga
 void CarReflectionDraw(const gpu::State& s, gpu::DrawAdjust& adjust);  // src/game/car_reflections.cpp
 void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust);       // src/game/car_reflections.cpp
 void WaterRegisterLog();                                               // src/game/planar_water.cpp
+void ConeLightsDraw(const gpu::State& s, gpu::DrawAdjust& adjust);  // src/game/cones.cpp
 void TakeNightShadowCounts(uint32_t& shadows, uint32_t& cars, uint32_t& lights);  // src/game/night_shadows.cpp: since the last call
 }
 
@@ -187,6 +188,7 @@ void Filter(const gpu::State& s, gpu::DrawAdjust& adjust) {
     if (adjust.skip) return;
     pgr2::CarReflectionDraw(s, adjust);
     pgr2::CarTraceDraw(s, adjust);
+    pgr2::ConeLightsDraw(s, adjust);
     if (g_trace_shadow) TraceShadow(s);
     if (g_skip_error_material && s.ps && s.simple[gpu::kMPsConstant0 >> 2] == kErrorMagenta) {
         static std::atomic<int> said{0};

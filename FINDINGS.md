@@ -415,6 +415,8 @@ The disc has no particle or effect data (no file or string names smoke or partic
 - Bodies: 0x35BF0, each through 0x34920, model 0x34780; program B1001AF1: oD0 = c34 + c34.w c33 max(N.-c31, 0), N and
   c31 in view space. c33 white (0x28F91C), c34 the road colour /255 (+0.25 in camera views 3, 4, 13), w 0 in shade.
   At night c31 is the headlights' way where 0x16EF0 (the beam: 30 m, a 2:1 wedge) reaches the cone, else left over.
+- On screen a cone's colour is about 4 x its vertex colour (oD0): night ambient 0.22 alone gave its white 221 of 255.
+  B1001AF1 reads none of hardware constants 0..57 and the game sets none of them during the cones (cones.cpp's lights use 15..31).
 - The model (B1001AF1, measured): base 0.1 m high, body 0.268 m in radius at 0.097 m to a flat top 0.109 m in radius at 0.976 m;
   0x354B0's shadow is a 1.38 m pyramid instead.
 - Shadows: 0x360E0 from the view at 0x17FDB0, day only; 0x354B0 flattens the cone along the sun (D3DXMatrixShadow

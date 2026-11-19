@@ -41,6 +41,29 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-18 - cones lit by every light at once: up to 4 point and spot lights each (branch cone-lighting, SDK e285bc5)
+
+The user asked for cones lit correctly by the street lights and the headlights together. Until now a cone had one light with a way
+(the strongest, through the program's c31/c33) and every other light as flat ambient, so near the player's car the street lights
+showed no way at all and a lit side was one flat colour.
+- SDK (branch claude/cone-lighting-3ff5a2, e285bc5): `DrawAdjust::lights`. A draw filter can give a vertex program's draw up to 4
+  point or spot lights, read from constants (4 a light: place and reach, colour and fade, spot way, spot cosines) in the space of
+  an input place and normal, added to oD0 before it is clamped. In the vertex shader key; the HLSL is shared by Metal, D3D11
+  and D3D12. Built and run on the Mac only (no Windows compiler here).
+- Game: at night `LightCone` sorts the street lights in reach and the unblocked headlights by their strength at the cone and
+  puts the strongest 4 in hardware registers 16..31 in the cone's own space (its rows at +0x1828, place +0x1858), with a mark in
+  register 15; B1001AF1 reads none of 0..57 and the game sets none of them. Street lights are points (their reach and fade as
+  0x409E0), headlights spots along the lamp's way (the beam strip's wedge: cosines 0.918 to 0.811, 12.5 m, fading from 65%).
+  The rest spill into the ambient as before; the program's own light is off (c34.w 0). Draw filter `ConeLightsDraw` turns the
+  mark into the draw's lights; the mark is cleared after each cone. Always 4 lights (unused ones dark), so one shader.
+- Brightness: on screen a cone is about 4 x its vertex colour (ambient 0.22 alone gave its white 221 of 255), so the old
+  levels blew every lit cone out to the texture's full colour. Night ambient now 0.3 of the road colour (was 0.5), lights 0.4
+  (was 0.8), chosen from 3 tries on the night replay.
+- Night replay at read 1700: the near cones were flat, saturated orange and white; now they are round, bright on the side to
+  the light and darker at the sides and the top. By day the same as before (one light, no mark). Frame times and the hitches
+  (screenshot read-backs, loading) as before; 81 shaders compiled in the loading window, as before.
+- Not checked: Windows (D3D11/D3D12 changed by one line each, like Metal); live play.
+
 ### 2026-11-18 - cone shadows shaped by the cone model's real outline: a flat top, not a point (branch cone-lighting)
 
 The user played it: good, but the street lights' cone shadows ended in sharp points, odd for cones with flat tops.

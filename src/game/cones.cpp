@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "cpu/x86_ops.h"
+#include "gpu/state.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 
@@ -83,16 +84,26 @@ constexpr uint32_t kSetWorld = 0x1854F0;         // cdecl (matrix): SetTransform
 constexpr uint32_t kBegin = 0x1C0D40, kEnd = 0x1C0D80, kVertexColour = 0x1C0CF0, kVertexData = 0x1C0C50;
 constexpr uint32_t kSetCullMode = 0x1C11D0, kCullModeCopy = 0x486146;  // stdcall (value); the game's copy (16 bits)
 constexpr uint32_t kRegLight = 0x7F, kRegColour = 0x81, kRegAmbient = 0x82;  // c31, c33, c34
+constexpr uint32_t kConeRows = 0x1828;           // its axes in the world (x, y, z; 0x10 apart), then its place (+0x1858)
+// at night a cone's lights go to the draw as gpu::DrawAdjust::lights: a mark in hardware register 15 (count, kLightsMark), then
+// 4 registers a light. B1001AF1 reads none of 0 to 57 and the game sets none of them (dump of a cone draw's constants)
+constexpr uint32_t kLightsMarkReg = 15, kLightsReg = 16;
+constexpr float kLightsMark = 4242.0f;
+constexpr int kExtraLights = 4;
 constexpr uint32_t kGameLightColour = 0x28F91C;  // the game's c33 (white), which 0x35BF0 leaves set by day for what follows
 
 // tuning
 constexpr float kDayShadowPower = 3.0f;     // the shadow's shade cubed: 0.78 (the console's) to 0.47
-constexpr float kNightAmbient = 0.5f;       // a cone's ambient at night, of the road colour under it
-constexpr float kLampStrength = 0.8f;       // a street light's colour at full strength on a cone
+// At night the cone's colour is about 4 times its vertex colour on screen (ambient 0.22 alone gave its white 221 of 255), so
+// every light is in quarters: a lit side stays short of white and shows its shape
+constexpr float kNightAmbient = 0.3f;       // a cone's ambient at night, of the road colour under it
+constexpr float kLampStrength = 0.4f;       // a light's colour on a cone (street lights and headlights)
 constexpr float kHeadlightStrength = 0.7f;  // one headlight's colour at full strength on a cone
 constexpr float kSpill = 0.4f;              // the lights other than the strongest, into the ambient
 constexpr float kBeamLength = 12.5f;        // a headlight's reach (0x1F2A0's strip), full to kBeamFull of it
 constexpr float kBeamFull = 0.65f;
+constexpr float kBeamCore = 0.918f, kBeamEdge = 0.811f;  // a headlight as a spot: cosines of its full core and its edge
+                                                         // (the strip's wedge: tan 0.72 at the edge, softening over 40%)
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
 constexpr float kLampShadow = 0.25f;        // a headlight's share of the road's light at full beam (both lamps: 79 -> 45 of 255, measured)
 // the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
@@ -298,13 +309,14 @@ Vec ToView(Vec w) {
 }
 
 uint32_t g_upload = 0;  // guest memory for the constants pushed
-void Push(X86Context& ctx, uint32_t reg, const float (&v)[4]) {
-    if (!g_upload) g_upload = mem::AllocSystem(16, 16);
-    std::memcpy(&G<uint8_t>(g_upload), v, 16);
+void PushBlock(X86Context& ctx, uint32_t reg, const float* v, uint32_t count) {
+    if (!g_upload) g_upload = mem::AllocSystem(16 * 32, 16);
+    std::memcpy(&G<uint8_t>(g_upload), v, 16 * count);
     ctx.ecx = reg;
     ctx.edx = g_upload;
-    kernel::CallGuest(ctx, kSetVSConstant, {4});  // one constant; every register put back
+    kernel::CallGuest(ctx, kSetVSConstant, {4 * count});  // count of dwords; every register put back
 }
+void Push(X86Context& ctx, uint32_t reg, const float (&v)[4]) { PushBlock(ctx, reg, v, 1); }
 
 // the camera views in which 0x34920 adds 0.25 to a cone's ambient
 bool BrightView() {
@@ -333,37 +345,62 @@ void LightCone(X86Context& ctx, uint32_t cone) {
         }
         ambient[3] = shaded ? 0.0f : 1.0f;
     } else {
-        // the street lights within reach and the headlights: the strongest as the program's light, the rest spilled into the ambient
+        // the street lights within reach and the headlights, each its own light in the draw (gpu::DrawAdjust::lights, set by
+        // ConeLightsDraw): the strongest kExtraLights, in the cone's own space, from hardware register kLightsReg; the rest
+        // spilled into the ambient. The program's own light is left out (c34.w 0)
         Vec at = V(cone + kConePlace);
         at.y += kConeTop * 0.5f;
-        Vec best_way{0, -1, 0}, best{}, spill{};
-        float best_level = 0;
-        auto add = [&](Vec way, Vec c) {
-            const float level = c.x + c.y + c.z;
-            if (level > best_level) {
-                spill = Add(spill, best, 1.0f);
-                best = c, best_way = way, best_level = level;
-            } else {
-                spill = Add(spill, c, 1.0f);
-            }
+        struct Light {
+            float level;
+            Vec place, colour, way;
+            float reach, fade, core, edge;
         };
-        LampsAt(at, [&](const Lamp& lamp, float s) { add(Normal(Sub(at, lamp.place)), Vec{lamp.colour.x * s, lamp.colour.y * s, lamp.colour.z * s} ); });
+        Light lights[16];
+        int n = 0;
+        Vec spill{};
+        auto add = [&](const Light& l) {
+            if (n < 16) {
+                lights[n++] = l;
+                return;
+            }
+            int weakest = 0;
+            for (int k = 1; k < n; k++) weakest = lights[k].level < lights[weakest].level ? k : weakest;
+            const Light& out = l.level > lights[weakest].level ? lights[weakest] : l;
+            spill = Add(spill, out.colour, out.level / std::max(out.colour.x + out.colour.y + out.colour.z, 1e-4f));
+            if (&out != &l) lights[weakest] = l;
+        };
+        LampsAt(at, [&](const Lamp& lamp, float s) {
+            add({s * (lamp.colour.x + lamp.colour.y + lamp.colour.z), lamp.place, lamp.colour, {}, lamp.radius, lamp.fade, 0, 0});
+        });
         if (const auto found = g_lit.find(cone); found != g_lit.end())
             for (const Lit& lit : found->second) {
                 if (lit.blocked || lit.strength <= 0) continue;
                 const Headlight& h = g_headlights[lit.lamp];
-                const float s = lit.strength * kHeadlightStrength;
-                add(Normal(Sub(at, h.place)), Vec{h.colour.x * s, h.colour.y * s, h.colour.z * s});
+                const Vec c{h.colour.x * kHeadlightStrength, h.colour.y * kHeadlightStrength, h.colour.z * kHeadlightStrength};
+                add({lit.strength * (c.x + c.y + c.z), h.place, c, h.way, kBeamLength, kBeamLength * (1 - kBeamFull), kBeamCore, kBeamEdge});
             }
-        best = {best.x * kLampStrength, best.y * kLampStrength, best.z * kLampStrength};  // street lights and lamps alike
-        const Vec v = ToView(best_way);
-        const float light_way[4] = {v.x, v.y, v.z, 0};
-        Push(ctx, kRegLight, light_way);
-        colour[0] = std::min(best.x, 2.0f), colour[1] = std::min(best.y, 2.0f), colour[2] = std::min(best.z, 2.0f);
+        std::sort(lights, lights + n, [](const Light& a, const Light& b) { return a.level > b.level; });
+        for (int k = kExtraLights; k < n; k++) spill = Add(spill, lights[k].colour, lights[k].level / std::max(lights[k].colour.x + lights[k].colour.y + lights[k].colour.z, 1e-4f));
+        n = std::min(n, kExtraLights);
+        // into the cone's space: its rows are its axes in the world, of length 1
+        const Vec rx = V(cone + kConeRows), ry = V(cone + kConeRows + 0x10), rz = V(cone + kConeRows + 0x20), o = V(cone + kConePlace);
+        auto local = [&](Vec w) { return Vec{Dot(w, rx), Dot(w, ry), Dot(w, rz)}; };
+        float block[(1 + 4 * kExtraLights) * 4] = {float(n), kLightsMark, 0, 0};
+        for (int k = 0; k < n; k++) {
+            const Light& l = lights[k];
+            const Vec p = local(Sub(l.place, o)), w = local(l.way);
+            const float c[16] = {p.x, p.y, p.z, l.reach,
+                                 l.colour.x * kLampStrength, l.colour.y * kLampStrength, l.colour.z * kLampStrength, l.fade,
+                                 w.x, w.y, w.z, 0,
+                                 l.core, l.edge, 0, 0};
+            std::memcpy(block + 4 + 16 * k, c, sizeof c);
+        }
+        PushBlock(ctx, kLightsMarkReg, block, 1 + 4 * kExtraLights);  // all 4 (unused ones dark, reach 0): one shader
+        colour[0] = colour[1] = colour[2] = 0;
         ambient[0] = g[0] * kNightAmbient + spill.x * kSpill * kLampStrength;
         ambient[1] = g[1] * kNightAmbient + spill.y * kSpill * kLampStrength;
         ambient[2] = g[2] * kNightAmbient + spill.z * kSpill * kLampStrength;
-        ambient[3] = 1;
+        ambient[3] = 0;
     }
     Push(ctx, kRegColour, colour);
     Push(ctx, kRegAmbient, ambient);
@@ -569,6 +606,10 @@ X86_FUNC(sub_00034780) {
     ctx.ecx = kRegColour;
     ctx.edx = kGameLightColour;
     kernel::CallGuest(ctx, kSetVSConstant, {4});
+    if (R32(kNight) == 1) {  // the lights' mark off, for the draws after
+        static const float none[4] = {0, 0, 0, 0};
+        Push(ctx, kLightsMarkReg, none);
+    }
     ctx.eax = eax, ctx.ecx = ecx, ctx.edx = edx;
 }
 
@@ -610,3 +651,12 @@ X86_FUNC(sub_00116690) {
     ctx.ecx = ecx;
     g_night_pass = false;
 }
+
+namespace pgr2 {
+// the draw filter (render thread): a cone drawn at night with its lights in constants (LightCone) takes them as the draw's lights
+void ConeLightsDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
+    if (s.vs_handle != 0xB1001AF1 || s.vsc[kLightsMarkReg][1] != kLightsMark) return;
+    adjust.lights = kExtraLights;
+    adjust.lights_reg = kLightsReg, adjust.lights_place = 0, adjust.lights_normal = 1;
+}
+}  // namespace pgr2
