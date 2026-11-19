@@ -41,6 +41,22 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-18 - cone shadows in the game's replays (branch cone-lighting)
+
+The user: the headlights' cone shadows did not show in the replay. Recorded by the user (`.local/replay/cones-replay.pad`, a night
+cone challenge then its replay from about read 6700); played back with screenshots and logs.
+- The headlights were read correctly in the replay: the player's lamps placed exactly where the game's own lamp table has them,
+  and cones found in the beams. (A second car's lamps are lit too, parked at -20000, -20000; harmless.)
+- Cause 1: the night shadows only drew for cones within 60 m of 0x3CD804's camera. The replay's TV cameras stand far off (the
+  logs: 130-160 m from the car), and 0x3CD804 is not reliably the view's camera at that time anyway (sometimes the water
+  reflection's, mirrored). Now a cone also qualifies within 60 m of the player's car.
+- Cause 2: with that alone the shadows still did not show (drawn black to check: nothing). From a far, low camera the road is
+  seen almost edge on, so a few centimetres of road above the cone's ground is more depth than the draw's polygon offset, and the
+  road hid them. Each shadow point is now drawn 1.5% of the way toward the eye: it shows in the same place but clears the road.
+  The eye is taken from D3D's view transform (device 0x1D09E0 + 0xC50, -t R^T), which matched the live camera exactly.
+- Replay at read 8200 drawn black: thin shadows under the cones near the car, as flat as the camera sees the road; normally
+  shaded, faint shadows behind them. Live play at read 1700 (cones.pad) unchanged.
+
 ### 2026-11-18 - cones lit by every light at once: up to 4 point and spot lights each (branch cone-lighting, SDK e285bc5)
 
 The user asked for cones lit correctly by the street lights and the headlights together. Until now a cone had one light with a way

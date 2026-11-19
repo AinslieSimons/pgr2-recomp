@@ -80,6 +80,7 @@ constexpr uint32_t kCarDrawn = 0x1C900;          // thiscall on the car: al
 constexpr uint32_t kLampTable = 0xB68, kLampEntry = 0x60;  // a car's lamps
 constexpr uint32_t kLampColour = 0x24, kLampCarPlace = 0x48, kLampLevel = 0x58, kLampBroken = 0x5C, kLampPresent = 0x5D;
 constexpr uint32_t kConeHidden = 0x1945, kConeGround = 0x1948, kConeUp = 0x1838;  // its up axis (row 1)
+constexpr uint32_t kDevice = 0x1D09E0, kDeviceTransforms = 0xC50;  // D3D's device (game.toml) and its transforms (layout.toml)
 constexpr uint32_t kSetWorld = 0x1854F0;         // cdecl (matrix): SetTransform(world)
 constexpr uint32_t kBegin = 0x1C0D40, kEnd = 0x1C0D80, kVertexColour = 0x1C0CF0, kVertexData = 0x1C0C50;
 constexpr uint32_t kSetCullMode = 0x1C11D0, kCullModeCopy = 0x486146;  // stdcall (value); the game's copy (16 bits)
@@ -114,6 +115,7 @@ constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at m
 constexpr float kNightShadow = 0.4f;        // the shade of a cone's shadow from a street light at full strength
 constexpr int kNightLights = 3;             // the street lights a cone casts shadows from, strongest first
 constexpr float kLowestLamp = 0.35f;        // a lamp's way to a cone at least this steep (its shadow at most ~2.7 x the cone's height)
+constexpr float kPullToEye = 0.015f;       // the cone shadows drawn this much of the way toward the eye
 constexpr float kNightShadowReach = 60.0f;  // street light shadows only on cones this near the camera (m)
 
 struct Vec {
@@ -439,6 +441,15 @@ float Beams(Vec at) {
 // narrows but never closes, and ends where it is cut off; from one above it (a street light) it closes at d hl / (hl - h).
 // Drawn inside 0x360E0's state (FVF 0x42, multiply, depth writes off) with the world transform at identity and no culling; each
 // vertex's shade from shade(place).
+// the eye of the view being drawn, from the device's view transform (D3DTS_VIEW, rows; p.R + t): -t R^T. 0x3CD804 is not it in a
+// replay, nor at the time of the view's 0x116690 (the water reflection's camera, mirrored, by then)
+Vec Eye() {
+    const uint32_t m = kDevice + kDeviceTransforms;  // type 0, the view
+    const Vec t{F(m + 48), F(m + 52), F(m + 56)};
+    return {-(t.x * F(m) + t.y * F(m + 4) + t.z * F(m + 8)), -(t.x * F(m + 16) + t.y * F(m + 20) + t.z * F(m + 24)),
+            -(t.x * F(m + 32) + t.y * F(m + 36) + t.z * F(m + 40))};
+}
+
 class Bands {
 public:
     // the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its
@@ -483,14 +494,19 @@ public:
         else
             rows[n++] = end;
         Begin(ctx);
+        // each point pulled toward the eye, kPullToEye of the way: where it shows is unchanged, but it clears the road, seen nearly
+        // edge on from a replay's far, low cameras, where a few centimetres of road over the cone's ground is more depth than the
+        // draw's polygon offset
+        const Vec eye = Eye();
         const float ux = dx / d, uz = dz / d, vx = -uz, vz = ux;
         kernel::CallGuest(ctx, kBegin, {6});
         for (int r = 0; r < n; r++) {
             const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
             for (const float side : {-1.0f, 1.0f}) {
                 const Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
+                const Vec drawn = Add(at, Sub(eye, at), kPullToEye);
                 kernel::CallGuest(ctx, kVertexColour, {3, Grey(shade(at))});
-                kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(at.x), Bits(at.y), Bits(at.z), Bits(1.0f)});
+                kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(drawn.x), Bits(drawn.y), Bits(drawn.z), Bits(1.0f)});
             }
         }
         kernel::CallGuest(ctx, kEnd, {});
@@ -528,10 +544,14 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
     Strong best[kNightLights];
     int found = 0;
     const Vec at = V(cone + kConePlace);
-    if (const uint32_t cam = R32(kCamera); cam) {
-        const Vec d = Sub(at, V(cam + 0xE0));
-        if (Dot(d, d) > kNightShadowReach * kNightShadowReach) return;
-    }
+    // near the camera or the player's car: in a replay 0x3CD804 is not the replay's camera (it keeps an earlier one, or the water
+    // reflection's), and the replay's cameras watch the car from far off
+    auto near = [&](Vec p) {
+        const Vec d = Sub(at, p);
+        return Dot(d, d) <= kNightShadowReach * kNightShadowReach;
+    };
+    const uint32_t cam = R32(kCamera);
+    if (!near(V(kCarList + kCars + kCarPlace)) && !(cam && near(V(cam + 0xE0)))) return;
     LampsAt(at, [&](const Lamp& lamp, float s) {
         if (s <= 0.05f || (found == kNightLights && best[kNightLights - 1].strength >= s)) return;
         int k = found < kNightLights ? found++ : kNightLights - 1;
