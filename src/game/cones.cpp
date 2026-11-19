@@ -96,7 +96,7 @@ constexpr float kBeamFull = 0.65f;
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
 constexpr float kLampShadow = 0.25f;        // a headlight's share of the road's light at full beam (both lamps: 79 -> 45 of 255, measured)
 // the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
-// from 0.268 m across at 0.097 m up to a flat top 0.109 m across at 0.976 m; not scaled by the cone's matrix
+// from 0.268 m in radius at 0.097 m up to a flat top 0.109 m in radius at 0.976 m; not scaled by the cone's matrix
 constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 0.976f, kTopRadius = 0.109f;
 constexpr float kBeamFill = 0.7f;           // how much of a street light's cone shadow the headlights' beams fill in at full beam
 constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)
