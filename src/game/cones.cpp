@@ -112,6 +112,7 @@ constexpr float kBeamCore = 0.918f, kBeamEdge = 0.811f;  // a headlight as a spo
                                                          // (the strip's wedge: tan 0.72 at the edge, softening over 40%)
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
 constexpr float kLampLight = 1.5f;          // a street light's light on the road at full strength, the road's own being 1 (its shadow 0.4)
+constexpr float kBeamShadow = 0.25f;        // a headlight's shadow at full beam: its share of the lit road (both: 79 -> 45 of 255)
 constexpr float kBeamLight = 0.5f;          // a headlight's at full beam (a quarter of the road's light with both lamps: 79 -> 45 of 255)
 // the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
 // from 0.268 m in radius at 0.097 m up to a flat top 0.109 m in radius at 0.976 m; not scaled by the cone's matrix
@@ -459,6 +460,7 @@ struct ShadowBand {
     std::vector<Vec> points;  // a strip: two a row, across
     std::vector<float> shades;
     float darkest = 1;
+    bool stack = false;  // a headlight's: multiplied over the others, not darkest-wins
 };
 std::vector<ShadowBand> g_bands;
 uint32_t g_band_count = 0;  // those of g_bands in use this frame (the rest kept for their memory)
@@ -467,7 +469,7 @@ uint32_t g_band_count = 0;  // those of g_bands in use this frame (the rest kept
 // circle of the slice's radius moved away from the light and grown by hl / (hl - y), together. As rows across from the cone's
 // middle along the way from the light, to cut metres from the light at most; shade(point) its shade there
 template <typename Shade>
-void AddBand(uint32_t cone, Vec light, float cut, Shade shade) {
+void AddBand(uint32_t cone, Vec light, float cut, bool stack, Shade shade) {
     const Vec base = V(cone + kConePlace);
     const float ground = F(cone + kConeGround), hl = light.y - ground;
     const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
@@ -510,6 +512,7 @@ void AddBand(uint32_t cone, Vec light, float cut, Shade shade) {
     band.points.clear();
     band.shades.clear();
     band.darkest = 1;
+    band.stack = stack;
     for (int r = 0; r < n; r++) {
         const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
         for (const float side : {-1.0f, 1.0f}) {
@@ -534,7 +537,11 @@ void DrawBands(X86Context& ctx) {
     static std::vector<const ShadowBand*> order;
     order.clear();
     for (uint32_t i = 0; i < g_band_count; i++) order.push_back(&g_bands[i]);
-    std::sort(order.begin(), order.end(), [](const ShadowBand* a, const ShadowBand* b) { return a->darkest < b->darkest; });
+    // street lights' darkest first under the stencil, then headlights' over them all: a car's two lamps' shadows overlap behind a
+    // cone, and there both lamps are gone, so theirs must add up where darkest-wins would keep only one
+    std::sort(order.begin(), order.end(), [](const ShadowBand* a, const ShadowBand* b) {
+        return a->stack != b->stack ? b->stack : a->darkest < b->darkest;
+    });
     static uint32_t mark = 0;
     mark = mark % 255 + 1;
     const uint32_t ecx = ctx.ecx, edx = ctx.edx;
@@ -558,7 +565,12 @@ void DrawBands(X86Context& ctx) {
     // on from a replay's far, low cameras, where a few centimetres of road over the cone's ground is more depth than the draw's
     // polygon offset
     const Vec eye = Eye();
+    bool stencil = true;
     for (const ShadowBand* band : order) {
+        if (band->stack && stencil) {
+            kernel::CallGuest(ctx, kSetStencilEnable, {0});
+            stencil = false;
+        }
         kernel::CallGuest(ctx, kBegin, {6});
         for (size_t i = 0; i < band->points.size(); i++) {
             const Vec drawn = Add(band->points[i], Sub(eye, band->points[i]), kPullToEye);
@@ -567,7 +579,7 @@ void DrawBands(X86Context& ctx) {
         }
         kernel::CallGuest(ctx, kEnd, {});
     }
-    kernel::CallGuest(ctx, kSetStencilEnable, {0});
+    if (stencil) kernel::CallGuest(ctx, kSetStencilEnable, {0});
     kernel::CallGuest(ctx, kSetCullMode, {cull});
     kernel::G<uint16_t>(kCullModeCopy) = cull;
     ctx.ecx = ecx, ctx.edx = edx;
@@ -609,24 +621,28 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
     for (const Lamp* l : lamps)
         if (const float s = LampStrength(*l, at); s > 0.05f) casters.push_back({kLampLight * s, l, nullptr});
     const bool upright = Upright(cone);
+    std::sort(casters.begin(), casters.end(), [](const Caster& a, const Caster& b) { return a.light > b.light; });
+    if (casters.size() > size_t(upright ? kConeShadows : kFallenShadows)) casters.resize(upright ? kConeShadows : kFallenShadows);
+    // headlights on top of the street lights' kConeShadows, never crowded out by them: by the street lights' units a beam is weak,
+    // so with a dozen lamps about it lost its place every time, though on the road the beam is what shows
     if (const auto lit = g_lit.find(cone); upright && lit != g_lit.end())
         for (const Lit& l : lit->second)
             if (!l.blocked && l.strength > 0.05f) casters.push_back({kBeamLight * l.strength, nullptr, &g_headlights[l.lamp]});
-    std::sort(casters.begin(), casters.end(), [](const Caster& a, const Caster& b) { return a.light > b.light; });
-    if (casters.size() > size_t(upright ? kConeShadows : kFallenShadows)) casters.resize(upright ? kConeShadows : kFallenShadows);
     if (upright) {
         for (const Caster& c : casters) {
             if (c.lamp) {
                 const Lamp& l = *c.lamp;
                 const Vec off = Sub(at, l.place);
-                AddBand(cone, l.place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength,
+                AddBand(cone, l.place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength, false,
                         [&](Vec p) { return 1.0f - kLampLight * LampStrength(l, p) / total(p); });
             } else {
                 const Headlight& h = *c.head;
                 const float dx = at.x - h.place.x, dz = at.z - h.place.z, d = std::sqrt(dx * dx + dz * dz);
                 const float along = d > 0 ? (dx * h.way.x + dz * h.way.z) / d : 0;
                 if (along <= 0.1f) continue;
-                AddBand(cone, h.place, kBeamLength / along, [&](Vec p) { return 1.0f - kBeamLight * Beam(h, p) / total(p); });
+                // its share of the road as measured under the beam (where the street lights were already on), not over total(): the
+                // street lights' units overstate them beside a beam, and the shadow all but vanished
+                AddBand(cone, h.place, kBeamLength / along, true, [&](Vec p) { return 1.0f - kBeamShadow * Beam(h, p); });
             }
         }
         return;

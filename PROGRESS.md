@@ -41,6 +41,23 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-19 - cone headlight shadows back: outside the 12-shadow cap, at the beam's measured strength, stacking (branch cone-lighting)
+
+- Harry: no headlight shadows on cones in play or replay on 0d01319. A probe (headlight shadows counted a frame) showed cones in
+  the beam, unblocked, but 0 headlight shadows drawn: headlights shared the 12 places with the street lights, and in their units
+  (0.5 at full beam against 1.5 a lamp) lost to a dozen lamps every time. Those that got through were 1 - 0.5 b / total, with total
+  summing every lamp, so 10-15 % dark; and darkest-wins kept a car's two overlapping lamp shadows from adding up.
+- Now headlights cast on top of the street lights' 12 (never crowded out), each 1 - 0.25 b (kBeamShadow, the measured share of the
+  lit road under the beam, as before 0d01319), drawn after the darkest-wins street light shadows with the stencil off, so a car's
+  two stack (0.56 behind the cone) and lie over street light shadows. Street light shadows unchanged.
+- Evidence: drawn black, headlight shadows show in play (cones.pad read 1700: off to the left behind the left cone) and in the
+  replay (cones-replay.pad read 8200). At normal shading the read-1700 shadow is plain where 0d01319's was barely there. Frame
+  pacing unchanged (1-2 frames of 600 over 25 ms a 10 s, the screenshots' read-backs).
+- Why they are still hard to see: in the chase views the camera sits just behind the lamps, so a cone hides its own headlight
+  shadow, as in life; the replay's TV cameras are low and far, so a 10 m shadow is a thin ribbon, and parts dip under the road's
+  camber (the band is flat at the cone's ground height).
+- Next: Harry's play test. Possibly the shadow following the road's height, if the ribbons look broken.
+
 ### 2026-11-18 - cone shadows: up to 12 a cone, each light's share of the light, the darkest where they overlap (branch cone-lighting)
 
 The user asked for up to 12 shadows a cone, the darkest shadow taken where they overlap rather than all multiplied, and shadow
