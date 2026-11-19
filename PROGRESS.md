@@ -41,6 +41,23 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-18 - cone shadows: up to 12 a cone, each light's share of the light, the darkest where they overlap (branch cone-lighting)
+
+The user asked for up to 12 shadows a cone, the darkest shadow taken where they overlap rather than all multiplied, and shadow
+darkness worked out from all the lights, their distance and the headlights' brightness.
+- Shade: each shadow takes away its light's share of all the light on the road at that point: 1 for the road's own, a street
+  light kLampLight 1.5 x its strength there (by distance, as 0x409E0), a headlight kBeamLight 0.5 x its beam there. The units come
+  from what was tuned before (a street light's shadow alone 0.4, a headlight's a quarter of the road's light with both lamps
+  lit), so one light alone looks as it did. Inside a beam a street light's shadow is now lighter by itself (kBeamFill gone), and
+  a headlight's shadow is faint under bright street lights. Worked out per vertex.
+- Up to kConeShadows 12 a cone, the strongest at the cone first, street lights and headlights alike (was 3 street lights plus
+  every headlight). Fallen cones keep the game's own shadow, 3 at most.
+- Overlaps: the frame's shadows are gathered over the pass and drawn after it, darkest first, with a stencil mark per frame
+  (StencilEnable 0x1C2180, StencilFail 0x1C2210, the rest through SetRenderState_Simple 0x1C0E00; func NOTEQUAL, pass REPLACE),
+  so each pixel takes the darkest shadow over it. PGR2 uses no stencil in a race; stencil is turned off again after.
+- Night replay at read 1700: shadows lighter overall, no stacked dark cores. Shadow pass 0.02 to 0.10 ms a frame on average
+  (0.69 ms the worst frame), as before.
+
 ### 2026-11-18 - cone shadows in the game's replays (branch cone-lighting)
 
 The user: the headlights' cone shadows did not show in the replay. Recorded by the user (`.local/replay/cones-replay.pad`, a night

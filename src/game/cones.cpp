@@ -22,15 +22,15 @@
 // - The shadow's shade is cubed (0.78 to 0.47), as dark as the buildings' shadows on the road.
 // - At night a cone is lit by the street lights within reach (the light records at 0x2D97FC, strengths as 0x409E0 gives them,
 //   their radius scaled by street_light_reach) and by each car's two headlights, each lamp a spotlight shaped as the road's beam
-//   strip (0x1D4A0: 12.5 m ahead, widening to 10 m each side). The strongest light takes the program's one light (c31, c33); the
-//   others' colour goes into the ambient at kSpill (an average cosine over a cone's seen side), with the road colour under it,
-//   darkened. A headlight whose way to a cone passes through another cone does not light it.
-// - At night each cone near the camera casts a shadow from its strongest street lights (up to kNightLights) and one from each
-//   headlight that reaches it, run from the day's pass. Each is the band the cone hides from that light on the road plane, worked out
-//   on the CPU (at a distance D from the light, the cone at d, its half width r (1 - hl (1 - d / D) / h)): a headlight is lower than
-//   a cone's tip, so its band never closes and is cut at the beam's end; a street light's closes. Drawn with Begin/End in the pass,
-//   each vertex with its own shade: a street light's shadow filled in where the headlights' beams fall on it, a headlight's taking
-//   away only that lamp's share of the road's light. A cone not upright (knocked over) keeps the game's flattened shadow per light.
+//   strip (0x1D4A0: 12.5 m ahead, widening to 10 m each side). The 4 strongest go to the draw as its own point and spot lights
+//   (gpu::DrawAdjust::lights, the SDK), each from its own way; the rest go into the ambient at kSpill, with the road colour under
+//   it. A headlight whose way to a cone passes through another cone does not light it.
+// - At night each upright cone near the camera or the player's car casts a shadow from up to kConeShadows lights, the strongest at
+//   the cone first, street lights and headlights alike. Each is the ground the cone (base, body, flat top) hides from that light,
+//   worked out on the CPU; a headlight is lower than the cone's top, so its shadow does not close and ends with the beam. Its shade
+//   at each point is 1 less that light's share of all the light on the road there (every street light reaching the cone by its
+//   distance, every headlight's beam, the road's own). The frame's shadows are drawn after the pass, darkest first, each pixel
+//   darkened once (a stencil mark), so overlapping shadows take the darkest. A fallen cone keeps the game's flattened shadow.
 //
 // The lamps: each car's light table (car + 0xB68, 11 entries of 0x60) holds each lamp's world place (+0x30), way (+0x3C), colour
 // (+0x24) and whether it is lit (+0x5D present, +0x5C broken, +0x58 above 0.01, as 0x1C850). The headlights are entries 7 and 8,
@@ -83,6 +83,11 @@ constexpr uint32_t kConeHidden = 0x1945, kConeGround = 0x1948, kConeUp = 0x1838;
 constexpr uint32_t kDevice = 0x1D09E0, kDeviceTransforms = 0xC50;  // D3D's device (game.toml) and its transforms (layout.toml)
 constexpr uint32_t kSetWorld = 0x1854F0;         // cdecl (matrix): SetTransform(world)
 constexpr uint32_t kBegin = 0x1C0D40, kEnd = 0x1C0D80, kVertexColour = 0x1C0CF0, kVertexData = 0x1C0C50;
+constexpr uint32_t kSetStencilEnable = 0x1C2180, kSetStencilFail = 0x1C2210;  // stdcall (value)
+constexpr uint32_t kSetSimple = 0x1C0E00;  // SetRenderState_Simple, fastcall (method, value)
+constexpr uint32_t kMethodStencilWriteMask = 0x360, kMethodStencilFunc = 0x364, kMethodStencilRef = 0x368, kMethodStencilMask = 0x36C,
+                   kMethodStencilZFail = 0x374, kMethodStencilPass = 0x378;
+constexpr uint32_t kStencilNotEqual = 0x205, kStencilKeep = 0x1E00, kStencilReplace = 0x1E01;
 constexpr uint32_t kSetCullMode = 0x1C11D0, kCullModeCopy = 0x486146;  // stdcall (value); the game's copy (16 bits)
 constexpr uint32_t kRegLight = 0x7F, kRegColour = 0x81, kRegAmbient = 0x82;  // c31, c33, c34
 constexpr uint32_t kConeRows = 0x1828;           // its axes in the world (x, y, z; 0x10 apart), then its place (+0x1858)
@@ -106,14 +111,15 @@ constexpr float kBeamFull = 0.65f;
 constexpr float kBeamCore = 0.918f, kBeamEdge = 0.811f;  // a headlight as a spot: cosines of its full core and its edge
                                                          // (the strip's wedge: tan 0.72 at the edge, softening over 40%)
 constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the strip: 10 m each side at 12.5 m)
-constexpr float kLampShadow = 0.25f;        // a headlight's share of the road's light at full beam (both lamps: 79 -> 45 of 255, measured)
+constexpr float kLampLight = 1.5f;          // a street light's light on the road at full strength, the road's own being 1 (its shadow 0.4)
+constexpr float kBeamLight = 0.5f;          // a headlight's at full beam (a quarter of the road's light with both lamps: 79 -> 45 of 255)
 // the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
 // from 0.268 m in radius at 0.097 m up to a flat top 0.109 m in radius at 0.976 m; not scaled by the cone's matrix
 constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 0.976f, kTopRadius = 0.109f;
-constexpr float kBeamFill = 0.7f;           // how much of a street light's cone shadow the headlights' beams fill in at full beam
 constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)
-constexpr float kNightShadow = 0.4f;        // the shade of a cone's shadow from a street light at full strength
-constexpr int kNightLights = 3;             // the street lights a cone casts shadows from, strongest first
+constexpr int kFallenShadows = 3;           // a fallen cone's (the game's own shadow, each a whole pass)
+constexpr int kConeShadows = 12;           // the shadows a cone casts at night at most: each headlight reaching it, then its
+                                            // strongest street lights
 constexpr float kLowestLamp = 0.35f;        // a lamp's way to a cone at least this steep (its shadow at most ~2.7 x the cone's height)
 constexpr float kPullToEye = 0.015f;       // the cone shadows drawn this much of the way toward the eye
 constexpr float kNightShadowReach = 60.0f;  // street light shadows only on cones this near the camera (m)
@@ -183,6 +189,15 @@ const Lamps& TheLamps(float reach) {
 
 // each lamp reaching a point, with its strength as 0x409E0 gives it for an upward surface but without its cosine (the cone's own
 // normals take the light's way): 1 within radius - fade, falling to 0 at the radius
+float LampStrength(const Lamp& lamp, Vec at) {
+    const Vec d = Sub(lamp.place, at);
+    if (d.y < 0) return 0;
+    const float dist2 = Dot(d, d);
+    if (dist2 > lamp.radius * lamp.radius) return 0;
+    const float full = lamp.radius - lamp.fade, dist = std::sqrt(dist2);
+    return dist <= full ? 1.0f : lamp.fade > 0 ? std::max(0.0f, 1.0f - (dist - full) / lamp.fade) : 0.0f;
+}
+
 template <typename Each>
 void LampsAt(Vec at, Each each) {
     const Lamps& l = TheLamps(Reach());
@@ -193,13 +208,7 @@ void LampsAt(Vec at, Each each) {
             if (found == l.grid.end()) continue;
             for (const uint32_t i : found->second) {
                 const Lamp& lamp = l.all[i];
-                const Vec d = Sub(lamp.place, at);
-                if (d.y < 0) continue;
-                const float dist2 = Dot(d, d);
-                if (dist2 > lamp.radius * lamp.radius) continue;
-                const float full = lamp.radius - lamp.fade, dist = std::sqrt(dist2);
-                const float s = dist <= full ? 1.0f : lamp.fade > 0 ? std::max(0.0f, 1.0f - (dist - full) / lamp.fade) : 0.0f;
-                if (s > 0) each(lamp, s);
+                if (const float s = LampStrength(lamp, at); s > 0) each(lamp, s);
             }
         }
 }
@@ -428,13 +437,6 @@ uint32_t Grey(float shade) {
     return 0xFF000000u | v << 16 | v << 8 | v;
 }
 
-// the headlights' beams on a ground point, together (at most 1)
-float Beams(Vec at) {
-    float sum = 0;
-    for (const Headlight& h : g_headlights) sum += Beam(h, at);
-    return std::min(sum, 1.0f);
-}
-
 // A cone's shadow on the road plane under it from a point light: the band the cone hides from the light, as a triangle strip in
 // world space. At a distance D from the light (the cone at d, the light hl above the road), the way to the light crosses the cone
 // at height hl (1 - d / D), so the band's half width is r (1 - hl (1 - d / D) / h): from a light below the tip (a headlight) it
@@ -450,99 +452,135 @@ Vec Eye() {
             -(t.x * F(m + 32) + t.y * F(m + 36) + t.z * F(m + 40))};
 }
 
-class Bands {
-public:
-    // the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its
-    // level slices, a circle of the slice's radius moved away from the light and grown by hl / (hl - y), together.
-    // Drawn from the cone's middle along the way from the light as rows across, to cut metres from the light at most
-    template <typename Shade>
-    void Draw(X86Context& ctx, uint32_t cone, Vec light, float cut, Shade shade) {
-        const Vec base = V(cone + kConePlace);
-        const float ground = F(cone + kConeGround), hl = light.y - ground;
-        const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
-        if (hl <= 0.05f || d < 0.5f) return;
-        // the slices: from the ground to the top, or to just under the light (higher ones' shadows go off to the horizon)
-        constexpr int kSlices = 24;
-        const float top = std::min(kConeTop, hl * 0.97f);
-        float centre[kSlices + 1], radius[kSlices + 1], far = 0;
-        for (int i = 0; i <= kSlices; i++) {
-            const float y = top * i / kSlices, grow = hl / (hl - y);
-            centre[i] = d * grow, radius[i] = ConeRadius(y) * grow;
-            far = std::max(far, centre[i] + radius[i]);
+// The night's cone shadows: gathered over the shadow pass, then drawn darkest first, each pixel taking only the first (the
+// darkest) shadow over it. A stencil mark per frame does it: PGR2 uses no stencil in a race (src/game/draw_filter.cpp's car
+// shadows mark the same way, by day). So shadows from several lights do not multiply the road down to black where they overlap
+struct ShadowBand {
+    std::vector<Vec> points;  // a strip: two a row, across
+    std::vector<float> shades;
+    float darkest = 1;
+};
+std::vector<ShadowBand> g_bands;
+uint32_t g_band_count = 0;  // those of g_bands in use this frame (the rest kept for their memory)
+
+// the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its level slices, a
+// circle of the slice's radius moved away from the light and grown by hl / (hl - y), together. As rows across from the cone's
+// middle along the way from the light, to cut metres from the light at most; shade(point) its shade there
+template <typename Shade>
+void AddBand(uint32_t cone, Vec light, float cut, Shade shade) {
+    const Vec base = V(cone + kConePlace);
+    const float ground = F(cone + kConeGround), hl = light.y - ground;
+    const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
+    if (hl <= 0.05f || d < 0.5f) return;
+    // the slices: from the ground to the top, or to just under the light (higher ones' shadows go off to the horizon)
+    constexpr int kSlices = 24;
+    const float top = std::min(kConeTop, hl * 0.97f);
+    float centre[kSlices + 1], radius[kSlices + 1], far = 0;
+    for (int i = 0; i <= kSlices; i++) {
+        const float y = top * i / kSlices, grow = hl / (hl - y);
+        centre[i] = d * grow, radius[i] = ConeRadius(y) * grow;
+        far = std::max(far, centre[i] + radius[i]);
+    }
+    const bool closed = hl > kConeTop && far < cut;  // the whole shadow drawn: a round end, the top's
+    const float end = std::min({closed ? far : cut, d + 15.0f});
+    if (end <= d + 0.1f) return;
+    auto half = [&](float D) {
+        float h = 0;
+        for (int i = 0; i <= kSlices; i++)
+            if (const float off = D - centre[i]; std::abs(off) < radius[i]) h = std::max(h, std::sqrt(radius[i] * radius[i] - off * off));
+        return h;
+    };
+    // rows: closer together near the cone, and round the end
+    float rows[24];
+    int n = 0;
+    static const float steps[] = {0, 0.3f, 0.8f, 1.6f, 3.0f, 5.0f, 8.0f, 12.0f};
+    const float cap = closed ? radius[kSlices] : 0.0f, body = std::max(end - cap, d);
+    for (const float step : steps) {
+        const float D = d + std::min(step, (body - d) * (step / 3.0f));
+        if (D >= body) break;
+        rows[n++] = D;
+    }
+    if (closed)
+        for (int k = 0; k <= 6; k++) rows[n++] = body + (end - body) * std::sin(k * 0.2618f);  // to 90 degrees in 15s
+    else
+        rows[n++] = end;
+    const float ux = dx / d, uz = dz / d, vx = -uz, vz = ux;
+    if (g_band_count == g_bands.size()) g_bands.emplace_back();
+    ShadowBand& band = g_bands[g_band_count++];
+    band.points.clear();
+    band.shades.clear();
+    band.darkest = 1;
+    for (int r = 0; r < n; r++) {
+        const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
+        for (const float side : {-1.0f, 1.0f}) {
+            const Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
+            const float sh = std::clamp(shade(at), 0.0f, 1.0f);
+            band.points.push_back(at);
+            band.shades.push_back(sh);
+            band.darkest = std::min(band.darkest, sh);
         }
-        const bool closed = hl > kConeTop && far < cut;  // the whole shadow drawn: a round end, the top's
-        const float end = std::min({closed ? far : cut, d + 15.0f});
-        if (end <= d + 0.1f) return;
-        auto half = [&](float D) {
-            float h = 0;
-            for (int i = 0; i <= kSlices; i++)
-                if (const float off = D - centre[i]; std::abs(off) < radius[i]) h = std::max(h, std::sqrt(radius[i] * radius[i] - off * off));
-            return h;
-        };
-        // rows: closer together near the cone, and round the end
-        float rows[24];
-        int n = 0;
-        static const float steps[] = {0, 0.3f, 0.8f, 1.6f, 3.0f, 5.0f, 8.0f, 12.0f};
-        const float cap = closed ? radius[kSlices] : 0.0f, body = std::max(end - cap, d);
-        for (const float step : steps) {
-            const float D = d + std::min(step, (body - d) * (step / 3.0f));
-            if (D >= body) break;
-            rows[n++] = D;
-        }
-        if (closed)
-            for (int k = 0; k <= 6; k++) rows[n++] = body + (end - body) * std::sin(k * 0.2618f);  // to 90 degrees in 15s
-        else
-            rows[n++] = end;
-        Begin(ctx);
-        // each point pulled toward the eye, kPullToEye of the way: where it shows is unchanged, but it clears the road, seen nearly
-        // edge on from a replay's far, low cameras, where a few centimetres of road over the cone's ground is more depth than the
-        // draw's polygon offset
-        const Vec eye = Eye();
-        const float ux = dx / d, uz = dz / d, vx = -uz, vz = ux;
+    }
+}
+
+void SetSimple(X86Context& ctx, uint32_t method, uint32_t value) {
+    ctx.ecx = method;
+    ctx.edx = value;
+    kernel::CallGuest(ctx, kSetSimple, {});
+}
+
+// this frame's shadows, darkest first, and the states put back
+void DrawBands(X86Context& ctx) {
+    if (!g_band_count) return;
+    static std::vector<const ShadowBand*> order;
+    order.clear();
+    for (uint32_t i = 0; i < g_band_count; i++) order.push_back(&g_bands[i]);
+    std::sort(order.begin(), order.end(), [](const ShadowBand* a, const ShadowBand* b) { return a->darkest < b->darkest; });
+    static uint32_t mark = 0;
+    mark = mark % 255 + 1;
+    const uint32_t ecx = ctx.ecx, edx = ctx.edx;
+    if (!g_identity) {
+        g_identity = mem::AllocSystem(64, 16);
+        const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        std::memcpy(&G<uint8_t>(g_identity), m, 64);
+    }
+    kernel::CallGuest(ctx, kSetWorld, {g_identity});
+    const uint16_t cull = kernel::G<uint16_t>(kCullModeCopy);
+    kernel::CallGuest(ctx, kSetCullMode, {0});  // the strips' winding then matters not
+    kernel::CallGuest(ctx, kSetStencilEnable, {1});
+    kernel::CallGuest(ctx, kSetStencilFail, {kStencilKeep});
+    SetSimple(ctx, kMethodStencilFunc, kStencilNotEqual);
+    SetSimple(ctx, kMethodStencilRef, mark);
+    SetSimple(ctx, kMethodStencilMask, 0xFF);
+    SetSimple(ctx, kMethodStencilWriteMask, 0xFF);
+    SetSimple(ctx, kMethodStencilZFail, kStencilKeep);
+    SetSimple(ctx, kMethodStencilPass, kStencilReplace);
+    // each point pulled toward the eye, kPullToEye of the way: where it shows is unchanged, but it clears the road, seen nearly edge
+    // on from a replay's far, low cameras, where a few centimetres of road over the cone's ground is more depth than the draw's
+    // polygon offset
+    const Vec eye = Eye();
+    for (const ShadowBand* band : order) {
         kernel::CallGuest(ctx, kBegin, {6});
-        for (int r = 0; r < n; r++) {
-            const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
-            for (const float side : {-1.0f, 1.0f}) {
-                const Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
-                const Vec drawn = Add(at, Sub(eye, at), kPullToEye);
-                kernel::CallGuest(ctx, kVertexColour, {3, Grey(shade(at))});
-                kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(drawn.x), Bits(drawn.y), Bits(drawn.z), Bits(1.0f)});
-            }
+        for (size_t i = 0; i < band->points.size(); i++) {
+            const Vec drawn = Add(band->points[i], Sub(eye, band->points[i]), kPullToEye);
+            kernel::CallGuest(ctx, kVertexColour, {3, Grey(band->shades[i])});
+            kernel::CallGuest(ctx, kVertexData, {0xFFFFFFFFu, Bits(drawn.x), Bits(drawn.y), Bits(drawn.z), Bits(1.0f)});
         }
         kernel::CallGuest(ctx, kEnd, {});
     }
-    void Finish(X86Context& ctx) {
-        if (!set_) return;
-        kernel::CallGuest(ctx, kSetCullMode, {cull_});
-        kernel::G<uint16_t>(kCullModeCopy) = cull_;
-        set_ = false;
-    }
+    kernel::CallGuest(ctx, kSetStencilEnable, {0});
+    kernel::CallGuest(ctx, kSetCullMode, {cull});
+    kernel::G<uint16_t>(kCullModeCopy) = cull;
+    ctx.ecx = ecx, ctx.edx = edx;
+    g_band_count = 0;
+}
 
-private:
-    void Begin(X86Context& ctx) {
-        if (set_) return;
-        set_ = true;
-        if (!g_identity) {
-            g_identity = mem::AllocSystem(64, 16);
-            const float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            std::memcpy(&G<uint8_t>(g_identity), m, 64);
-        }
-        kernel::CallGuest(ctx, kSetWorld, {g_identity});
-        cull_ = kernel::G<uint16_t>(kCullModeCopy);
-        kernel::CallGuest(ctx, kSetCullMode, {0});  // the strip's winding then matters not
-    }
-    bool set_ = false;
-    uint16_t cull_ = 0;
-};
-
-// a cone's shadows at night: from its strongest street lights (the sun turned to each lamp in turn), then from the headlights
+// A cone's shadows at night. Each takes away its light's share of all the light on the road there: the street lights reaching the
+// cone (each by its distance, as LampStrength) and every headlight's beam, over the road's own light (1). Measured shares fix the
+// units: a street light at full strength kLampLight (its shadow alone 0.4 of the road), a headlight at full beam kBeamLight (79 to
+// 45 of 255 under both). So a street light's shadow inside a beam is lighter by itself, and a headlight's darker away from the
+// street lights. Up to kConeShadows lights cast, the strongest at the cone first, street lights and headlights alike.
+// Upright cones' shadows are gathered for DrawBands; a fallen cone's are the game's own (the sun turned to each lamp in turn)
 void NightShadows(X86Context& ctx, uint32_t cone) {
-    struct Strong {
-        float strength;
-        Vec place;
-    };
-    Strong best[kNightLights];
-    int found = 0;
     const Vec at = V(cone + kConePlace);
     // near the camera or the player's car: in a replay 0x3CD804 is not the replay's camera (it keeps an earlier one, or the water
     // reflection's), and the replay's cameras watch the car from far off
@@ -552,34 +590,49 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
     };
     const uint32_t cam = R32(kCamera);
     if (!near(V(kCarList + kCars + kCarPlace)) && !(cam && near(V(cam + 0xE0)))) return;
-    LampsAt(at, [&](const Lamp& lamp, float s) {
-        if (s <= 0.05f || (found == kNightLights && best[kNightLights - 1].strength >= s)) return;
-        int k = found < kNightLights ? found++ : kNightLights - 1;
-        best[k] = {s, lamp.place};
-        for (; k > 0 && best[k].strength > best[k - 1].strength; k--) std::swap(best[k], best[k - 1]);
-    });
-    if (Upright(cone)) {
-        // drawn here: each street light's shadow, filled in where the headlights' beams fall on it; then each headlight's own,
-        // to its beam's end, taking away that lamp's share of the road's light
-        Bands bands;
-        for (int k = 0; k < found; k++) {
-            const float dark = best[k].strength * (1.0f - kNightShadow);
-            const Vec off = Sub(V(cone + kConePlace), best[k].place);
-            bands.Draw(ctx, cone, best[k].place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength, [&](Vec p) { return 1.0f - dark * (1.0f - kBeamFill * Beams(p)); });
-        }
-        if (const auto lit = g_lit.find(cone); lit != g_lit.end())
-            for (const Lit& l : lit->second) {
-                if (l.blocked || l.strength <= 0.05f) continue;
-                const Headlight& h = g_headlights[l.lamp];
-                const Vec b = V(cone + kConePlace);
-                const float dx = b.x - h.place.x, dz = b.z - h.place.z, d = std::sqrt(dx * dx + dz * dz);
+    static std::vector<const Lamp*> lamps;
+    lamps.clear();
+    LampsAt(at, [&](const Lamp& lamp, float) { lamps.push_back(&lamp); });
+    auto total = [&](Vec p) {  // all the light on the road at p
+        float sum = 1;
+        for (const Lamp* l : lamps) sum += kLampLight * LampStrength(*l, p);
+        for (const Headlight& h : g_headlights) sum += kBeamLight * Beam(h, p);
+        return sum;
+    };
+    struct Caster {
+        float light;  // at the cone
+        const Lamp* lamp;
+        const Headlight* head;
+    };
+    static std::vector<Caster> casters;
+    casters.clear();
+    for (const Lamp* l : lamps)
+        if (const float s = LampStrength(*l, at); s > 0.05f) casters.push_back({kLampLight * s, l, nullptr});
+    const bool upright = Upright(cone);
+    if (const auto lit = g_lit.find(cone); upright && lit != g_lit.end())
+        for (const Lit& l : lit->second)
+            if (!l.blocked && l.strength > 0.05f) casters.push_back({kBeamLight * l.strength, nullptr, &g_headlights[l.lamp]});
+    std::sort(casters.begin(), casters.end(), [](const Caster& a, const Caster& b) { return a.light > b.light; });
+    if (casters.size() > size_t(upright ? kConeShadows : kFallenShadows)) casters.resize(upright ? kConeShadows : kFallenShadows);
+    if (upright) {
+        for (const Caster& c : casters) {
+            if (c.lamp) {
+                const Lamp& l = *c.lamp;
+                const Vec off = Sub(at, l.place);
+                AddBand(cone, l.place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength,
+                        [&](Vec p) { return 1.0f - kLampLight * LampStrength(l, p) / total(p); });
+            } else {
+                const Headlight& h = *c.head;
+                const float dx = at.x - h.place.x, dz = at.z - h.place.z, d = std::sqrt(dx * dx + dz * dz);
                 const float along = d > 0 ? (dx * h.way.x + dz * h.way.z) / d : 0;
                 if (along <= 0.1f) continue;
-                bands.Draw(ctx, cone, h.place, kBeamLength / along, [&](Vec p) { return 1.0f - kLampShadow * Beam(h, p); });
+                AddBand(cone, h.place, kBeamLength / along, [&](Vec p) { return 1.0f - kBeamLight * Beam(h, p) / total(p); });
             }
-        bands.Finish(ctx);
+        }
         return;
     }
+    const float all = total(at);
+    const int found = int(casters.size());
     if (!found) return;
     float sun[3];
     std::memcpy(sun, &G<uint8_t>(kSunWay), 12);
@@ -588,13 +641,13 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
     const uint32_t ecx = ctx.ecx;
     g_inner = true;
     for (int k = 0; k < found; k++) {
-        Vec d = Normal(Sub(at, best[k].place));
+        Vec d = Normal(Sub(at, casters[k].lamp->place));
         if (d.y > -kLowestLamp) {
             const float flat = std::sqrt(std::max(d.x * d.x + d.z * d.z, 1e-6f)), keep = std::sqrt(1 - kLowestLamp * kLowestLamp) / flat;
             d = {d.x * keep, -kLowestLamp, d.z * keep};
         }
         WF(kSunWay, d.x), WF(kSunWay + 4, d.y), WF(kSunWay + 8, d.z);
-        const uint32_t shade = uint32_t(std::lround((1.0f - best[k].strength * (1.0f - kNightShadow)) * 255.0f));
+        const uint32_t shade = uint32_t(std::lround((1.0f - casters[k].light / all) * 255.0f));
         g_shade = 0xFF000000u | shade << 16 | shade << 8 | shade;
         ctx.ecx = cone;
         kernel::CallGuest(ctx, kConeShadow, {});
@@ -668,6 +721,7 @@ X86_FUNC(sub_00116690) {
     g_night_pass = true;
     ctx.ecx = kCones;
     kernel::CallGuest(ctx, kShadowPass, {});
+    DrawBands(ctx);
     ctx.ecx = ecx;
     g_night_pass = false;
 }
