@@ -56,7 +56,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Why they are still hard to see: in the chase views the camera sits just behind the lamps, so a cone hides its own headlight
   shadow, as in life; the replay's TV cameras are low and far, so a 10 m shadow is a thin ribbon, and parts dip under the road's
   camber (the band is flat at the cone's ground height).
-- Next: Harry's play test. Possibly the shadow following the road's height, if the ribbons look broken.
+- Harry's play test (2026-11-19): good enough for now. Left for later: shadows following the road's height, soft headlight
+  shadow edges, street lights blocked by other cones.
 
 ### 2026-11-18 - cone shadows: up to 12 a cone, each light's share of the light, the darkest where they overlap (branch cone-lighting)
 
