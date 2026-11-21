@@ -35,6 +35,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Release 1.0 (2026-10-22): the launcher built by .github/workflows/release.yml on a tag v*; 1.0.1 the same day; 1.0.2 on 2026-10-23 (radio, replays); 1.0.3 on 2026-10-25 (Paris, radio volume, pedals, mirror, profiles, media patched discs); 1.1.0 on 2026-10-26 (your music, sharp text and HUD, Nurburgring sky, shader cache, Quit game); 1.2.0 on 2026-10-29 (launcher updates, PC Settings page, wheels, mirror); 1.3.0 on 2026-10-31 (languages); 1.4.0 on 2026-10-31 (sharpening, MSAA and FXAA separate)
 - Night street light shadows (2026-11-17): each lamp casts the car's shadow map (F1 > street_light_shadows, Recomp > Detail;
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
+- Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
+  city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
@@ -182,6 +184,149 @@ From `.local/research/perf-analysis.md` (items 2 to 5).
   in front of the following car, and with the depth test off it is the same; in the console's and the shadow map's shades the
   same place is only a little darker. They are drawn; they barely show because they multiply a road the light pool does not
   light there (only street lights near the followed car and its own beam are in the pool). Not changed; to discuss.
+
+### 2026-11-19 - cone headlight shadows back: outside the 12-shadow cap, at the beam's measured strength, stacking (branch cone-lighting)
+
+- Harry: no headlight shadows on cones in play or replay on 0d01319. A probe (headlight shadows counted a frame) showed cones in
+  the beam, unblocked, but 0 headlight shadows drawn: headlights shared the 12 places with the street lights, and in their units
+  (0.5 at full beam against 1.5 a lamp) lost to a dozen lamps every time. Those that got through were 1 - 0.5 b / total, with total
+  summing every lamp, so 10-15 % dark; and darkest-wins kept a car's two overlapping lamp shadows from adding up.
+- Now headlights cast on top of the street lights' 12 (never crowded out), each 1 - 0.25 b (kBeamShadow, the measured share of the
+  lit road under the beam, as before 0d01319), drawn after the darkest-wins street light shadows with the stencil off, so a car's
+  two stack (0.56 behind the cone) and lie over street light shadows. Street light shadows unchanged.
+- Evidence: drawn black, headlight shadows show in play (cones.pad read 1700: off to the left behind the left cone) and in the
+  replay (cones-replay.pad read 8200). At normal shading the read-1700 shadow is plain where 0d01319's was barely there. Frame
+  pacing unchanged (1-2 frames of 600 over 25 ms a 10 s, the screenshots' read-backs).
+- Why they are still hard to see: in the chase views the camera sits just behind the lamps, so a cone hides its own headlight
+  shadow, as in life; the replay's TV cameras are low and far, so a 10 m shadow is a thin ribbon, and parts dip under the road's
+  camber (the band is flat at the cone's ground height).
+- Harry's play test (2026-11-19): good enough for now. Left for later: shadows following the road's height, soft headlight
+  shadow edges, street lights blocked by other cones.
+
+### 2026-11-18 - cone shadows: up to 12 a cone, each light's share of the light, the darkest where they overlap (branch cone-lighting)
+
+The user asked for up to 12 shadows a cone, the darkest shadow taken where they overlap rather than all multiplied, and shadow
+darkness worked out from all the lights, their distance and the headlights' brightness.
+- Shade: each shadow takes away its light's share of all the light on the road at that point: 1 for the road's own, a street
+  light kLampLight 1.5 x its strength there (by distance, as 0x409E0), a headlight kBeamLight 0.5 x its beam there. The units come
+  from what was tuned before (a street light's shadow alone 0.4, a headlight's a quarter of the road's light with both lamps
+  lit), so one light alone looks as it did. Inside a beam a street light's shadow is now lighter by itself (kBeamFill gone), and
+  a headlight's shadow is faint under bright street lights. Worked out per vertex.
+- Up to kConeShadows 12 a cone, the strongest at the cone first, street lights and headlights alike (was 3 street lights plus
+  every headlight). Fallen cones keep the game's own shadow, 3 at most.
+- Overlaps: the frame's shadows are gathered over the pass and drawn after it, darkest first, with a stencil mark per frame
+  (StencilEnable 0x1C2180, StencilFail 0x1C2210, the rest through SetRenderState_Simple 0x1C0E00; func NOTEQUAL, pass REPLACE),
+  so each pixel takes the darkest shadow over it. PGR2 uses no stencil in a race; stencil is turned off again after.
+- Night replay at read 1700: shadows lighter overall, no stacked dark cores. Shadow pass 0.02 to 0.10 ms a frame on average
+  (0.69 ms the worst frame), as before.
+
+### 2026-11-18 - cone shadows in the game's replays (branch cone-lighting)
+
+The user: the headlights' cone shadows did not show in the replay. Recorded by the user (`.local/replay/cones-replay.pad`, a night
+cone challenge then its replay from about read 6700); played back with screenshots and logs.
+- The headlights were read correctly in the replay: the player's lamps placed exactly where the game's own lamp table has them,
+  and cones found in the beams. (A second car's lamps are lit too, parked at -20000, -20000; harmless.)
+- Cause 1: the night shadows only drew for cones within 60 m of 0x3CD804's camera. The replay's TV cameras stand far off (the
+  logs: 130-160 m from the car), and 0x3CD804 is not reliably the view's camera at that time anyway (sometimes the water
+  reflection's, mirrored). Now a cone also qualifies within 60 m of the player's car.
+- Cause 2: with that alone the shadows still did not show (drawn black to check: nothing). From a far, low camera the road is
+  seen almost edge on, so a few centimetres of road above the cone's ground is more depth than the draw's polygon offset, and the
+  road hid them. Each shadow point is now drawn 1.5% of the way toward the eye: it shows in the same place but clears the road.
+  The eye is taken from D3D's view transform (device 0x1D09E0 + 0xC50, -t R^T), which matched the live camera exactly.
+- Replay at read 8200 drawn black: thin shadows under the cones near the car, as flat as the camera sees the road; normally
+  shaded, faint shadows behind them. Live play at read 1700 (cones.pad) unchanged.
+
+### 2026-11-18 - cones lit by every light at once: up to 4 point and spot lights each (branch cone-lighting, SDK e285bc5)
+
+The user asked for cones lit correctly by the street lights and the headlights together. Until now a cone had one light with a way
+(the strongest, through the program's c31/c33) and every other light as flat ambient, so near the player's car the street lights
+showed no way at all and a lit side was one flat colour.
+- SDK (branch claude/cone-lighting-3ff5a2, e285bc5): `DrawAdjust::lights`. A draw filter can give a vertex program's draw up to 4
+  point or spot lights, read from constants (4 a light: place and reach, colour and fade, spot way, spot cosines) in the space of
+  an input place and normal, added to oD0 before it is clamped. In the vertex shader key; the HLSL is shared by Metal, D3D11
+  and D3D12. Built and run on the Mac only (no Windows compiler here).
+- Game: at night `LightCone` sorts the street lights in reach and the unblocked headlights by their strength at the cone and
+  puts the strongest 4 in hardware registers 16..31 in the cone's own space (its rows at +0x1828, place +0x1858), with a mark in
+  register 15; B1001AF1 reads none of 0..57 and the game sets none of them. Street lights are points (their reach and fade as
+  0x409E0), headlights spots along the lamp's way (the beam strip's wedge: cosines 0.918 to 0.811, 12.5 m, fading from 65%).
+  The rest spill into the ambient as before; the program's own light is off (c34.w 0). Draw filter `ConeLightsDraw` turns the
+  mark into the draw's lights; the mark is cleared after each cone. Always 4 lights (unused ones dark), so one shader.
+- Brightness: on screen a cone is about 4 x its vertex colour (ambient 0.22 alone gave its white 221 of 255), so the old
+  levels blew every lit cone out to the texture's full colour. Night ambient now 0.3 of the road colour (was 0.5), lights 0.4
+  (was 0.8), chosen from 3 tries on the night replay.
+- Night replay at read 1700: the near cones were flat, saturated orange and white; now they are round, bright on the side to
+  the light and darker at the sides and the top. By day the same as before (one light, no mark). Frame times and the hitches
+  (screenshot read-backs, loading) as before; 81 shaders compiled in the loading window, as before.
+- Not checked: Windows (D3D11/D3D12 changed by one line each, like Metal); live play.
+
+### 2026-11-18 - cone shadows shaped by the cone model's real outline: a flat top, not a point (branch cone-lighting)
+
+The user played it: good, but the street lights' cone shadows ended in sharp points, odd for cones with flat tops.
+- Measured B1001AF1's vertices (stream 0 by the draw's indices; the cone's matrix rows are of length 1, so not scaled): a square
+  base 0.1 m high (0.28 m to a side's middle), then a body from 0.268 m in radius at 0.097 m to a flat top 0.109 m in radius at 0.976 m.
+  The 1.38 m point used so far is the game's shadow pyramid (0x354B0's vertices), not the model.
+- `Bands::Draw` now takes the cone's profile (`ConeRadius`): the ground shadow is the union of each level slice's circle moved
+  away from the light and grown by hl / (hl - y), 24 slices, sampled in rows across. From a street light it ends round, at the
+  top's own circle; from a headlight (below the top) it spreads with distance, as a low lamp's shadow does. The occlusion test
+  (`Blocked`) and the point a cone is lit at (half its height) use the same profile.
+- Night replay at read 1700: the street light shadow in front of the near cone now ends square and blunt and is shorter (0.98 m
+  cone, not 1.38). The frames are otherwise the same; one 1 s hitch in the run was the drawable wait, no CPU or shader work.
+- Next: lighting cones from every light at once (each its own way), rather than the strongest plus spill into the ambient.
+
+### 2026-11-18 - cone headlights: bumper and bonnet views; street light shadows filled in by the beams (branch cone-lighting)
+
+The user played it: visible from the outside views, not from the bumper or bonnet view; and the street lights' cone shadows did
+not change in the beam until the car was very close, then were clipped a little.
+- In the bumper and bonnet views the player's car is not drawn (0x1C900 false), so its lamps were skipped, and a lamp's world place
+  (+0x30) is not kept up then. Lamps are now placed from their car-space place (+0x48) by the car's rows (+0x14, x/y/z 0x10 apart:
+  world = place + x r0 + y r1 + z r2, matching +0x30 to 0.01 m when drawn) and place (+0x44), facing -r2. The first car (the
+  player's) always; others only when drawn (the race list holds cars a cone challenge never shows, with lamps lit: 8 lamps found).
+- The street lights' cone shadows were the game's flattened hull, one shade a draw: no beam could fill part of one. Upright cones'
+  street light shadows are now the same CPU band as the headlights' (it closes at d hl / (hl - h) for a light above the tip, at most
+  4 m long), each vertex's shade filled in by the headlights' beams there (0.7 at full beam). Knocked over cones keep the game's.
+- Night replay, read 1700: the near cone's two headlight bands kept, its street light shadow inside the beam mostly filled in where
+  it was a hard dark wedge. 0.05-0.09 ms a frame, 7-28 strips. Bumper/bonnet view in live play: for the user to check.
+
+### 2026-11-17 - cones lit and shadowed by each car's headlights (branch cone-lighting)
+
+The user asked for cones lit by the cars' headlights, each lamp an independent shadow-casting light (research in the worktree's
+`.local/research/cone-headlights.md`). src/game/cones.cpp:
+- The lamps: each car's light table (car+0xB68, 11 entries of 0x60) holds a lamp's world place (+0x30), way (+0x3C), car-space
+  place (+0x48: 7 and 8 at (±0.62, 0.24, -1.50) on the cone challenge's car), colour (+0x24) and whether it is lit (+0x5D, +0x5C,
+  +0x58 as 0x1C850). Headlights are entries 7/8, or 0/1. Read once a frame at the view's 0x116690, for every drawn car.
+- Each lamp a spotlight shaped as the road's beam strip (12.5 m, 0.72 m wider each side a metre ahead); a cone whose way to a lamp
+  passes through another cone is not lit by it. Night lighting is now the strongest light in c31/c33 and the rest spilled into the
+  ambient (0.4), where ways were averaged before; the console's 30 m wedge from the car's centre (0x16EF0) is gone.
+- Shadows: per (lamp, cone within 60 m), the band the cone hides from the lamp (lamps at about 0.27 m are below a cone's tip, so no
+  projection): at D from the lamp, half width r (1 - hl (1 - d / D) / h), to the beam's end, drawn as a strip with Begin/End in the
+  night shadow pass, world at identity, cull off, each vertex's shade 1 - 0.25 x the lamp's beam there. Two lamps: a double shadow.
+- Evidence: night replay, read 1700 (strips drawn black to check the shapes, then shaded): two bands behind the near cone running
+  away from the car and fading, beside its street lamp shadow. Cost 0.07-0.15 ms a frame at night (unchanged), 0-1.4 strips a frame.
+- Not done: street light shadows lifted inside a beam (research, section 3); car-on-car headlight shadows; Windows.
+
+### 2026-11-17 - cones lit and shadowed as the city (branch cone-lighting)
+
+The user: cones in the cone challenges cast no shadows and look unlit, day and night. Recorded a Sydney cone challenge
+(`.local/replay/cones.pad` in the worktree). On Metal the port drew exactly what the game asks (FINDINGS.md, "Cones"):
+- Shadows by day: 0x360E0 (from the view at 0x17FDB0, day only) flattens each cone onto the road along the sun
+  (D3DXMatrixShadow in 0x354B0) and draws it with Begin/End, a multiply of ambient / (ambient + sun) blended halfway
+  to white (0x1AF80): 0.80 of the road where the city's baked building shadows are about 0.5. Present, correct shape,
+  just faint (measured against a run with the draws left out). None at night.
+- Bodies: vertex program B1001AF1, oD0 = c34 + c34.w c33 max(N.-c31, 0). c34 is the road colour under the cone (0x1954,
+  from the collision query 0xC74D0, sun already in it), c33 white: the shaded side is as bright as sunlit road, the lit
+  side saturates, so they look flat. At night c31 is the headlights' way (0x16EF0) or the last one set, c33 white:
+  every cone glows.
+src/game/cones.cpp (setting cone_lighting, PGR2_CONE_LIGHTING): by day the road colour is split into sky and sun by
+the game's own shade (c34 = G s, c33 = G (1 - s) / sin elevation) and the shadow shade is cubed (0.80 -> 0.54 of the
+road, measured); cones in a building's shade (0x1950) keep the console's. At night cones are lit by the street lights
+in reach (the light records, strengths as 0x409E0, street_light_reach) and the headlights, ambient half the road
+colour, and the day pass runs again (from 0x116690's return in the view) with the sun turned to each cone's 3
+strongest lamps, cones within 60 m. Constants are pushed through 0x1BFEF0 (count in dwords: 1 wrote nothing) before
+the model draw (0x34780 from 0x34E0C), c33 put back after.
+Cost (host time of the hooks): 0.013 ms a frame by day, 0.07-0.15 ms at night (6-26 lamp shadows). Screenshots in the
+worktree's .local/shots/compare_*.png (off left, on right).
+The user played a night cone challenge on the Mac: cones lit by the street lights and casting shadows, looks good.
+Next: Windows; distant cones' lamp shadows show as thin dashes.
 
 ### 2026-11-17 - street light shadows: shadow maps only, cheaper; headlight shadows removed (branch headlight-shadows)
 
