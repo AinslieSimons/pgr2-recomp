@@ -18,7 +18,7 @@ extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
 extern bool water_area_cull;
-extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach;
+extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
 void InstallBakedAo();  // src/game/baked_ao.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
@@ -82,6 +82,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_CONE_LIGHTING"); e) pgr2::cone_lighting = *e == '1';
     if (const char* e = std::getenv("PGR2_SMOKE"); e) pgr2::smoke_duration = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_DENSITY"); e) pgr2::smoke_density = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
@@ -119,6 +120,7 @@ bool car_cubes = true;            // a reflection cube of its own for every othe
 uint32_t baked_ao = 60;           // the city's baked ambient occlusion, percent as baked, 0 off; Metal (src/game/baked_ao.cpp)
 uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console's time (100: about 2.6 s); its tail timed at any frame rate (src/game/smoke.cpp)
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
+uint32_t doppler = 0;             // Doppler, percent of real Doppler; 0 the game's own, milder (src/game/doppler.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
@@ -203,6 +205,8 @@ const app::GameInfo app::kGame = {
                  "100 by default (the console's, about 2.6 s): how long tyre smoke and dust last, 50 to 300; its fade the same at any frame rate; more particles from the next race."},
                 {"smoke_density", nullptr, &pgr2::smoke_density, "Tyre smoke particles (%)",
                  "300 by default (100 the console's 50 a wheel): more, smaller puffs of the same smoke, 100 to 400; from the next race."},
+                {"doppler", nullptr, &pgr2::doppler, "Doppler (%)",
+                 "0 the console's own, which is mild; 100 real Doppler, so a car passing the camera drops in pitch as it would in the street; 25 to 150; at once."},
                 {"smoke_physics", &pgr2::smoke_physics, nullptr, "Smoke stirred by cars",
                  "On by default: cars driving through tyre smoke drag it along, push it aside and swirl it; at once."},
                 {"smoke_lighting", &pgr2::smoke_lighting, nullptr, "Smoke lit by the sun",

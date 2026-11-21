@@ -37,9 +37,31 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
 - Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
   city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
+- Doppler (2026-11-21, F1 > doppler, Recomp > Game; 0 the console's own by default, 100 real for the cars): the game's own
+  confirmed running; Real to be heard on the Mac
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
+
+### 2026-11-21 - Doppler: the game's own confirmed; a stronger one as an option (`doppler`)
+PGR2 does its own Doppler and the mixer has played it all along: the emitter update 0x12F740 stores a factor at
+emitter+0xC4 that the voice updates multiply into SetFrequency (FINDINGS.md, Sound). Its curve is c / (c + sign
+sqrt|v_r|), c = 343 m/s / k, and the cars' k is 3, so it about matches real Doppler at 10 m/s and is milder above:
++7% at 58 m/s closing where real Doppler is +20%. `src/game/doppler.cpp` overrides 0x11DAC0 (moving sources) and
+0x12F020 (fixed points). `doppler` = 0, the default, calls the game's own; N is N% of real Doppler for the cars,
+343 / (343 + a v_r), the game's k left out (with it real would be 3x too strong), clamped to 0.5..2. Fixed points
+(k 1, 3 or 15, sounds not identified) keep the game's own curve. Both get the closing speed smoothed per source
+(80 ms) and held for 100 ms over a camera cut (the listener's velocity is the camera's one-frame motion). Settings:
+F1 "Doppler (%)", Recomp > Game > Doppler (Console, 50%, Real, 150%), `PGR2_DOPPLER=N`. `PGR2_DOPPLER_LOG=1` logs each
+source once a second and the emitter counts every 5 s.
+Evidence, the five demos muted (`.local/doppler/`): at 0, about 13,000 of 15,600 emitter updates in 5 s of racing
+carry a factor other than 1, this file's reading of the game's maths matches its result exactly (difference
+0.000000), factors 0.94 to 1.29 (cars 0.94 to 1.07); 8 camera cuts found in each run, at the same moments. At 100: the
+cars 0.871 to 1.203 (58 m/s closing: 1.203, real Doppler 343/285), fixed points as before; the two zeroed lines are at
+cuts. Demos played through both times, no traps. Not heard yet (muted runs). `scripts/smoke.sh` cannot run on macOS
+(the harness needs `sys/prctl.h`), so not run; not built or run on Windows.
+Next: Harry listens on the Mac at Console and Real (a replay with trackside cameras shows it best); if Real is liked,
+make it the default. Then T2 of `.local/research/audio-fixes-plan.md` (frequency glide in the mixer, SDK).
 
 ### 2026-11-21 - CPU: state compare by marks, lighter recording (SDK); unretained command buffers tried and dropped
 From `.local/research/cpu-architecture.md` steps 2 to 5; each measured on the muted demos (MSAA 4x, traced reflections,

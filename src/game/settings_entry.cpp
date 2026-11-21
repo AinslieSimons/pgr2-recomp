@@ -42,7 +42,7 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting;
-extern uint32_t smoke_duration, smoke_density;
+extern uint32_t smoke_duration, smoke_density, doppler;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
 namespace {
@@ -94,7 +94,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kSmokeDensity = {100, 200, 300, 400},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -392,6 +392,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"75%", u"90%", u"100%", u"110%", u"125%", u"150%"}; },
      [] { return Nearest(kFov, fov_percent); },
      [](uint32_t i) { fov_percent = kFov[i]; }},
+    {u"Doppler", u"Cars passing the camera drop in pitch. Console: the game's own, mild.",
+     [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
+     [] { return Nearest(kDoppler, doppler); },
+     [](uint32_t i) { doppler = kDoppler[i]; }},
     {u"Race HUD", u"Hide the race HUD for screenshots and replays.",
      [] { return Choices{u"Shown", u"Hidden"}; },
      [] { return uint32_t(hide_hud); },

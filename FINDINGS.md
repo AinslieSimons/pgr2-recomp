@@ -549,8 +549,19 @@ The disc has no particle or effect data (no file or string names smoke or partic
   (`audio/reverb.cpp`, fed by mix bin 10, following the listener's parameters rather than the DSP code). Filters: the low pass is (2026-11-07, `SetFilter` in dsound.cpp),
   the parametric EQ section is not (PGR2 set gain 0x2665 at EQ FC 0xB545, about 300 Hz, Q 1, on two voices; logged). What PGR2 asks of them (2026-11-07,
   headless races with the calls logged; plan in PROGRESS.md):
-  - **[PGR2]** Doppler and velocity are never called (IDirectSound/Buffer/Stream SetDopplerFactor, SetVelocity), nor
-    I3DL2Source, SetEG or SetLFO. EnableHeadphones(0) only. Panning is the title's own speaker bin levels.
+  - **[PGR2]** DirectSound's Doppler is never asked for (SetDopplerFactor; the listener's SetPosition, SetVelocity,
+    SetOrientation are not even linked), nor I3DL2Source, SetEG or SetLFO. EnableHeadphones(0) only. Buffer SetPosition
+    and SetVelocity are called (0x123F9B/0x123FC2 and two more pairs) but on 2D buffers, so they do nothing. Panning,
+    distance, angle and low pass are the title's own (emitter curves, speaker bin levels, SetFilter).
+  - **[PGR2]** Doppler is the title's own, in the frequency (2026-11-21, src/game/doppler.cpp): the emitter update
+    0x12F740 stores a factor at emitter+0xC4, which the voice updates (0x123939, 0x12420D, 0x124C40, streamed loops
+    0x11C899) multiply into SetFrequency. Factor (0x11DAC0, moving source; 0x12F020, fixed point): c / (c + sign(v_r)
+    sqrt(|v_r|)), v_r the closing speed along the line to the listener (negative closing), c = 343 m/s (manager
+    0x458964 +0x58C) / k, k a per-sound curve (emitter +0xB0). The cars' k is 3, fixed points 1, 3 or 15 (the demos).
+    Data: 0x12DDA0 (game thread) copies each car's matrix (car+0x1C14) and velocity (car+0x18D4) and each viewport's
+    camera velocity (a one-frame difference of its position) into the manager; 0x11F460 puts the car's into its audio
+    object (+0x280 position, +0x290 velocity); 0x129010 makes the listener ([manager+0x2CC]: +0x18C position, +0x19C
+    velocity) from the camera. The mixer plays SetFrequency, so this Doppler was heard all along.
   - **[PGR2]** Effects image `D:\data\audio\6WayDistortion.bin` (XAudioDownloadEffectsImage), 15 effects, no names:
     0-7 alike (code 0x154, state 0x9C bytes), 8 small, 9 large (0x5CC60 bytes of delay memory: the I3DL2 reverb),
     10, and 11-14 alike (0xA00 bytes of delay each); 8 and 10-14 never get SetEffectData.
