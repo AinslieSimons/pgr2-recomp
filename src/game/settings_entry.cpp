@@ -392,7 +392,7 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"75%", u"90%", u"100%", u"110%", u"125%", u"150%"}; },
      [] { return Nearest(kFov, fov_percent); },
      [](uint32_t i) { fov_percent = kFov[i]; }},
-    {u"Doppler", u"Cars passing the camera drop in pitch. Console: the game's own, mild.",
+    {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
      [] { return Nearest(kDoppler, doppler); },
      [](uint32_t i) { doppler = kDoppler[i]; }},

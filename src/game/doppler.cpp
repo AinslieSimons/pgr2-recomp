@@ -1,4 +1,5 @@
-// Doppler: the game's own, or a stronger one (pgr2::doppler, percent of real Doppler; 0 the console's).
+// Doppler: the game's own, or real Doppler for the cars (pgr2::doppler, percent of real Doppler: 100 by default, 0 the
+// console's own).
 //
 // PGR2 never asks DirectSound for Doppler: its buffers are 2D and the listener's 3D calls are not linked. Its emitter
 // update (0x12F740) works out a pitch factor itself, stores it at emitter+0xC4, and the voice updates (0x123939,
@@ -15,7 +16,7 @@
 // 0x11F460); a fixed emitter +0x68 / +0x78. The listener is [manager+0x2CC]; its velocity is the camera's own motion,
 // a one-frame difference (0x12DDA0), so it jumps at a replay's camera cuts and shakes with the camera.
 //
-// doppler = 0 calls the game's own functions, so nothing changes. Above 0, a car: 343 / (343 + a v_r), a = doppler / 100,
+// doppler = 0 calls the game's own functions, as the console. Above 0 (100 by default), a car: 343 / (343 + a v_r), a = doppler / 100,
 // clamped to 0.5..2; a fixed point: the game's own formula. Both with v_r smoothed per source over about 80 ms and frozen
 // for 100 ms across a camera cut. Only the pitch the audio thread keeps for its
 // voices changes, so races, replays and demos play out the same.

@@ -37,11 +37,16 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
 - Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
   city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
-- Doppler (2026-11-21, F1 > doppler, Recomp > Game; 0 the console's own by default, 100 real for the cars): the game's own
-  confirmed running; Real to be heard on the Mac
+- Doppler (2026-11-21, F1 > doppler, Recomp > Game; 100 real for the cars by default, 0 the console's own): heard on the
+  Mac at Real and kept; Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
+
+### 2026-11-21 - Doppler: Real by default
+Heard on the Mac (a race and replays at Real, `.local/listen`): "that works", so `doppler` is 100 by default (0 the
+console's own). That run: cars 0.865 to 1.209, 6 camera cuts held, no traps. Merged into main. Smoke not run (macOS);
+Windows not built.
 
 ### 2026-11-21 - Doppler: the game's own confirmed; a stronger one as an option (`doppler`)
 PGR2 does its own Doppler and the mixer has played it all along: the emitter update 0x12F740 stores a factor at
