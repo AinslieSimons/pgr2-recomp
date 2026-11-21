@@ -39,6 +39,22 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-21 - CPU: state compare by marks, lighter recording (SDK); unretained command buffers tried and dropped
+From `.local/research/cpu-architecture.md` steps 2 to 5; each measured on the muted demos (MSAA 4x, traced reflections,
+race_fps 60), two A/B pairs interleaved, CPU from threads.csv.
+- Unretained command buffers (C3, frame-held resources): no gain (drawing thread 6.1 either way, workers +0.2 ms). Not kept;
+  the patch is in the session's scratchpad only.
+- State marks (C4, SDK 3d4be51): the D3D layer marks the 64 byte blocks of State::simple and State::vsc it writes (gpu::g_state_marks,
+  also ApplyPixelConstants), and the render thread compares only those (`XBE_STATE_MARKS=0` off). XBE_CHECK_STATE=1 over the
+  demos: 3249 mismatching draws against 3252 with marks off (pre-existing; the first unmarked write found this way, the pixel
+  shader constants, cost 1.1 million). Game thread 5.96 to 5.52 ms a frame, state send 1.20 to 0.70.
+- Lighter recording (SDK 7761abb): recorded runs pooled, RecOp 120 to 72 bytes, repeated stencil reference, blend colour, cull,
+  winding, fill and depth bias not set again in an encoder (`XBE_NO_STATESKIP=1` off). Drawing thread 6.12 to 6.04, workers 2.84
+  to 2.71, all threads 17.04 to 16.85 ms a frame; slow frames 1.4 to 1.15%.
+- Not done, from the measurements: decide work on the prep thread (under 0.9 ms movable), split constants (0.59 ms stage, shader
+  layout change), kernel waits (other guest threads 0.1 ms each), the audio lock (mixer 0.4 ms).
+- Pictures: two runs locked at 30 fps no longer match to the byte even unchanged (both pairs all 10 shots differ), so checked by eye.
+
 ### 2026-11-20 - Mac: no App Nap, game threads on performance cores, drawing threads named (SDK)
 From `.local/research/cpu-architecture.md` step 1 (C1, C2, part of C13).
 - `mac/main.mm`: an NSProcessInfo activity (user initiated, latency critical, idle sleep allowed) for the whole run, so macOS
