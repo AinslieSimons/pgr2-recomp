@@ -42,7 +42,8 @@ extern uint32_t car_cube_every;  // src/common/game_info.cpp
 extern bool car_cube_budget;      // src/common/game_info.cpp
 extern uint32_t race_fps;         // src/common/game_info.cpp
 std::atomic<uint32_t> g_cubes_rested{0};  // the perf recorder's: other cars' cubes resting this frame (car_cube_budget)
-bool g_extra_cube = false;  // a car's own cube being drawn (src/game/hooks.cpp draws its every face)
+bool g_extra_cube = false;
+extern const uint32_t kPassTagCube = 1, kPassTagCarCube = 2;  // gpu::State::pass_tag bits (src/game/draw_filter.cpp reads them)  // a car's own cube being drawn (src/game/hooks.cpp draws its every face)
 bool CarCubeFor(const gpu::State& s, uint32_t& cube);  // below
 bool InWaterReflection(const gpu::State& s);  // src/game/planar_water.cpp
 
@@ -377,7 +378,15 @@ void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     // the depth from w at the vertices (gpu::DrawAdjust::raster_w): pixels hidden by what is drawn before them, or by
     // an opaque pixel after them, then trace no ray (the demos: 4.7 ms over untraced down to 3.1, with the backend's
     // cull and gate to 1.3)
-    adjust.raster_w = true;
+    // other cars only (their programs put them in the absolute world, prog.absolute): the followed car is near the camera, where
+    // the depth between vertices is centimetres behind its own and its spoiler, mirrors and lights fought the body at their
+    // edges; the research (rt-reflections-optimisation.md, W2) kept it to the other cars. PGR2_CAR_RASTER_W=0 none, 2 all (testing)
+    // and only beyond PGR2_CAR_RASTER_NEAR metres from the eye (default 25): nearer, the gap between a wheel and its arch is
+    // about the depth error (1.6 cm for a 1 m edge at 10 m) and their edges traded places
+    static const int raster = std::getenv("PGR2_CAR_RASTER_W") ? std::atoi(std::getenv("PGR2_CAR_RASTER_W")) : 1;
+    static const float near_m = std::getenv("PGR2_CAR_RASTER_NEAR") ? float(std::atof(std::getenv("PGR2_CAR_RASTER_NEAR"))) : 25.0f;
+    const float eye_d2 = world.m[3] * world.m[3] + world.m[7] * world.m[7] + world.m[11] * world.m[11];  // eye-centred for these
+    adjust.raster_w = raster == 2 || (raster == 1 && prog.absolute && eye_d2 > near_m * near_m);
     std::memcpy(adjust.trace_from, from.m, sizeof(from.m));
     std::memcpy(adjust.trace_turn, turn.m, sizeof(turn.m));
     adjust.trace_range[0] = float(std::clamp<uint32_t>(traced_ray, 5, 1000));  // metres (traced_ray, 60 by default)
@@ -625,7 +634,11 @@ X86_FUNC(sub_00180040) {
     }
     {
         perf::Zone zone(g_extra_cube ? -1 : int(pgr2::kZCubePass));
+        // the cube's draws are tagged when they are made (gpu::State::pass_tag): the render thread's filters run later
+        const uint32_t was = gpu::g_pass_tag;
+        if (cam && R32(cam + kCamKind) == kKindCube) gpu::g_pass_tag |= kPassTagCube | (g_extra_cube ? kPassTagCarCube : 0);
         __imp__sub_00180040(ctx, base);  // its ret has popped the return address
+        gpu::g_pass_tag = was;
     }
     // then every other car's own cube, by the same pass (g_extra_cube: straight to the game's)
     if (!g_extra_cube && car_cubes && cam && R32(cam + kCamKind) == kKindCube) {

@@ -18,6 +18,7 @@
 namespace pgr2 {
 extern bool dlc, cpu_car_shadows;  // src/common/game_info.cpp
 extern uint32_t raster_w_world;    // src/common/game_info.cpp
+extern const uint32_t kPassTagCube, kPassTagCarCube;  // src/game/car_reflections.cpp: gpu::State::pass_tag bits
 extern std::atomic<uint32_t> g_shadow_mark;  // src/game/car_shadows.cpp
 extern bool g_extra_cube;                    // src/game/car_reflections.cpp
 extern std::atomic<uint32_t> g_cubes_rested;  // src/game/car_reflections.cpp
@@ -191,12 +192,10 @@ void LabelPass(const gpu::State& s) {
 // with a slope polygon offset (decals)
 void RasterW(const gpu::State& s, gpu::DrawAdjust& adjust) {
     if (!pgr2::raster_w_world || s.rs[gpu::kRsZEnable] != 2) return;
-    bool on = pgr2::g_extra_cube || pgr2::InWaterReflection(s);
-    if (!on) {
-        const uint32_t cam = kernel::R32(0x3CD804);
-        const uint32_t kind = cam ? kernel::R32(cam + 0x40) : 99;
-        on = kind == 2 || (pgr2::raster_w_world >= 2 && kind <= 1);  // 2 the cube; 0 the race view, 1 its mirror
-    }
+    // decided from the draw's own state, never the game's globals: this runs on the render thread, behind the title (reading the
+    // game's camera and g_extra_cube here gave main view draws the vertex depth now and then: flicker and odd car paint)
+    bool on = (s.pass_tag & (pgr2::kPassTagCube | pgr2::kPassTagCarCube)) || pgr2::InWaterReflection(s);
+    if (!on && pgr2::raster_w_world >= 2) on = s.rt.data != 0;  // 2: every other W-buffered draw with a colour target too
     if (on) adjust.raster_w = true;
 }
 

@@ -43,6 +43,22 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-23 - flicker and odd CPU car paint since the first wave: found and fixed
+- Method: demo frame sequences locked at 30 fps (`SHOTS` at consecutive reads) repeat to the pixel when the timing features
+  match (all first-wave changes off, twice: 0.000% of pixels differ), so each change compares pixel by pixel against all off
+  (`.local/tools/` in the main worktree).
+- Cause: `RasterW` (`src/game/draw_filter.cpp`, `raster_w_world`) chose the reflection passes from `g_extra_cube` and the game's
+  camera, read on the render thread, which runs a frame behind the title: main view draws got the vertex depth now and then.
+  Everything on against all off: 20% of pixels differed, at edges all over the main view. Fixed with SDK 64be211
+  (`gpu::State::pass_tag`, set on the title's thread from `gpu::g_pass_tag`, which the cube pass hook sets); after it 0.03 to
+  0.04%. The shader cache rebuilds once (state.h changed).
+- rt-optimise's car depth from vertices: other cars only, beyond 25 m of the eye (`PGR2_CAR_RASTER_NEAR`, `PGR2_CAR_RASTER_W`),
+  as its research advised; the followed car's spoiler and roof edges no longer differ.
+- Left: single pixels at other cars' outlines from rt-optimise's draw cull and gate (intended). A CPU car's reflection changing
+  frame to frame is the same with all first-wave changes off: not a regression. Not yet confirmed by play.
+- Tried in other sessions and not merged: tyre smoke CPU (branch claude/smoke-cpu-c59f89: the smoke zone is 0.04 ms a frame in
+  the demos) and a pacer without the spin (claude/pacing-2200f2: CPU −0.6 ms net but pacing slightly worse). docs/optimisations.md.
+
 ### 2026-11-21 - Doppler: Real by default
 Heard on the Mac (a race and replays at Real, `.local/listen`): "that works", so `doppler` is 100 by default (0 the
 console's own). That run: cars 0.865 to 1.209, 6 camera cuts held, no traps. Merged into main. Smoke not run (macOS);

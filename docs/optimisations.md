@@ -16,28 +16,37 @@ Status: ✅ done · ◐ partly · ⬜ not done · ❌ tried and dropped. "Gain" 
 
 ## Known issues since the first wave
 
-Seen in play after the first wave of optimisations (2026-11-20). Not yet looked into:
+Seen in play after the first wave (2026-11-20): (1) a few elements flickering, as if their texture or depth order were wrong;
+(2) strange texture behaviour on the CPU (AI) cars.
 
-1. **Flickering of a few elements.** A small number of things flicker, as if their texture or polygon order (depth sorting)
-   were wrong.
-2. **Strange texture behaviour on the CPU (AI) cars.**
+**Found and fixed (2026-11-23).** The method: demo frame sequences locked at 30 fps repeat to the pixel with the timing features
+held equal (everything off, twice: 0.000% of pixels differ). So each change can be compared pixel by pixel against all off
+(`.local/tools/` in the main worktree: `perfruns.sh lock30`, `pngdiff.py`, `strip.py`).
 
-Likely causes, each with its switch, to bisect by playing with one switched off at a time:
+- **Cause: `raster_w_world` decided its passes from game globals on the render thread.** `RasterW` in
+  `src/game/draw_filter.cpp` read `g_extra_cube` and the game's active camera, but the draw filter runs on the render
+  thread, a frame behind the title. So some main-view draws got vertex-derived depth whenever the game thread was in a cube
+  pass. Layers drawn with two depth modes then fought: flicker, and the CPU cars' paint. Everything on against all off:
+  **20% of pixels differed**, at edges all over the main view.
+  - Fix: `gpu::State::pass_tag`, set on the title's thread at each draw from `gpu::g_pass_tag`, which the cube pass hook
+    sets (SDK 64be211). The filter decides from the draw's own state. After the fix: **0.03–0.04%**.
+- **Also narrowed: rt-optimise's depth from vertices on cars.** It is now applied only to other cars (`prog.absolute`) more
+  than 25 m from the eye (`PGR2_CAR_RASTER_NEAR`). Before, it also covered the followed car, whose spoiler and roof edges
+  then differed from the old picture. `PGR2_CAR_RASTER_W=0` none, 2 all (testing).
+- **What is left:** single pixels on other cars' outlines, from rt-optimise's draw cull and gate (`XBE_TRACE_DRAWCULL=0`,
+  `XBE_TRACE_GATE=0`). These are the intended traced-reflection changes, not a fight between draws.
+- **Not a regression:** a CPU car's reflection changing from frame to frame (seen on the Camaro's rear pillar) is the same
+  with every first-wave change off.
+- **To confirm in play:** whether the flicker you saw is gone. If anything remains, the switches below still apply.
 
-| Change | Switch off | Could cause | Why |
-|---|---|---|---|
-| Car reflection cube budget | `PGR2_CAR_CUBE_BUDGET=0`, or F1 "Cars' reflections rest when slow" off | 2 | While frames run slow, other cars' cubes are redrawn one frame in 4, farthest first. Their reflections lag or jump |
-| rt-optimise: other cars' depth from their vertices | No switch: `car_reflections.cpp:380` sets `raster_w` for every traced car draw | 1 and 2 | The depth between vertices is slightly farther than the pixel's own. Decals, lights or glass on a car drawn with per-pixel depth may then fight it and flicker |
-| rt-optimise: traced draws drawn three times (cube, gate, then the ray at depth EQUAL) | `XBE_TRACE_GATE=0` | 1 and 2 | A pixel failing the EQUAL test keeps the cube colour; a gate mismatch shows as speckle on car paint |
-| rt-optimise: draws with no car in reach drawn untraced | `XBE_TRACE_DRAWCULL=0` | 2 | A car switching between traced and untraced as others come and go changes its reflection |
-| Repeated encoder state skipped (stencil ref, blend colour, cull, winding, fill, depth bias) | `XBE_NO_STATESKIP=1` | 1 | A missed reset leaves one draw with the last one's depth bias or cull: z-fighting flicker on decals and shadows |
-| State compare by marks | `XBE_STATE_MARKS=0` | 1 | A write not marked leaves a stale render state. `XBE_CHECK_STATE=1` matched the baseline on the demos, but not every scene was played |
-| Depth from vertices in the reflections | `PGR2_RASTER_W=0` | 1, in reflections only | The same chord error as above, in the cube, car cubes and water |
-| Deferred clears | `XBE_NO_DEFER_CLEAR=1` | 1 | A clear taken by the wrong pass. Would show as whole-target garbage rather than a few elements: unlikely |
-
-Suggested order: `XBE_NO_STATESKIP=1` and `PGR2_CAR_CUBE_BUDGET=0` first (cheap, the likeliest for each symptom), then the
-rt-optimise switches. A traced reflections off run (`PGR2_TRACED_REFLECTIONS=0`) says at once whether the car textures are
-the ray tracing's.
+| Change | Switch off |
+|---|---|
+| Car reflection cube budget | `PGR2_CAR_CUBE_BUDGET=0`, or F1 "Cars' reflections rest when slow" |
+| Depth from vertices: other cars / reflections | `PGR2_CAR_RASTER_W=0` / `PGR2_RASTER_W=0` |
+| rt-optimise gate, draw cull | `XBE_TRACE_GATE=0`, `XBE_TRACE_DRAWCULL=0` |
+| Repeated encoder state skipped | `XBE_NO_STATESKIP=1` |
+| State compare by marks | `XBE_STATE_MARKS=0` |
+| Deferred clears | `XBE_NO_DEFER_CLEAR=1` |
 
 ## GPU and memory (perf-analysis.md)
 
@@ -53,7 +62,7 @@ the ray tracing's.
 | 6 | Recorded runs pooled, ops 120 → 72 bytes | ✅ | Part of −0.19 ms CPU measured | SDK 7761abb |
 | 7 | Repeated encoder state not set again | ✅ | Part of −0.19 ms CPU measured | SDK 7761abb |
 | 8 | Static vertices read in place (`newBufferWithBytesNoCopy` over guest RAM) | ⬜ | 1–2 ms drawing thread; high risk | — |
-| 9 | Tyre smoke physics (wake scan, hash lookups, guest projections) | ⬜ | 0–3 ms game thread in heavy smoke; measure first | — |
+| 9 | Tyre smoke physics (wake scan, hash lookups, guest projections) | ❌ tried (branch `claude/smoke-cpu-c59f89`) | Measured: the whole smoke zone is 0.04 ms a frame in the demos; −32% of that (0.013 ms), heavy frames unchanged; not merged | — |
 | 10 | Free Metal targets unused for a while (growth over long sessions) | ⬜ | Memory only; check `targets` and `gpu_mem_mb` first | — |
 | 11 | Drawable at the frame's size rather than 5K | ⬜ | 0.2–0.6 ms GPU, about 130 MB | — |
 | 12 | QoS, App Nap, Game Mode, pacer spin | ◐ QoS and App Nap done; Game Mode and pacer not | Steadier frames, power | SDK 6b363ae |
@@ -74,7 +83,7 @@ the ray tracing's.
 | C9 | Metal 4 encoding (allocators, argument tables, residency sets) | ⬜ | 2–3 ms drawing thread and workers estimated; a rewrite | — |
 | C10 | Static vertices in place (same as GPU 8) | ⬜ | About 1 ms drawing thread | — |
 | C11 | ThinLTO and profile-guided build | ⬜ | 0.4–0.8 ms game thread | — |
-| C12 | Pace by `CAMetalDisplayLink` or scheduled presents, no spin | ⬜ | About 2 ms of a core back; steadier delivery | — |
+| C12 | Pace by `CAMetalDisplayLink` or scheduled presents, no spin | ❌ tried (branch `claude/pacing-2200f2`, SDK `pacing`) | No spin: game thread −0.9 to −1.1 ms, but render +0.3 ms and pacing slightly worse (p95 +0.1–0.3 ms, frames over 18.5 ms +0.2 points); not merged | — |
 | C13 | Small per-draw items | ◐ written-set insert and encoder state done; push-buffer walk fast path and per-batch autorelease pool left | Under 0.2 ms each | SDK 6b363ae, 7761abb |
 
 ## Ray traced reflections (rt-reflections-optimisation.md)
