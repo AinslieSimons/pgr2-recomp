@@ -48,6 +48,8 @@ held equal (everything off, twice: 0.000% of pixels differ). So each change can 
 | State compare by marks | `XBE_STATE_MARKS=0` |
 | Deferred clears | `XBE_NO_DEFER_CLEAR=1` |
 | Mirror trees at size times 8 (2026-11-23) | `PGR2_MIRROR_TREES=2` full detail as before |
+| Draw without depth stays in the open encoder (2026-11-24) | `XBE_NO_KEEP_DEPTH=1` |
+| HUD on the resolved target, not the twin (2026-11-24, off by default) | on: `XBE_HUD_NO_MSAA=1` |
 
 ## GPU and memory (perf-analysis.md)
 
@@ -69,6 +71,7 @@ held equal (everything off, twice: 0.000% of pixels differ). So each change can 
 | 12 | QoS, App Nap, Game Mode, pacer spin | ◐ QoS and App Nap done; Game Mode and pacer not | Steadier frames, power | SDK 6b363ae |
 | 13 | Small items: cache `ClearRects` depth state, ring size, written-set insert, PGO | ◐ written-set insert done | Under 0.5 ms each | SDK 6b363ae |
 | 14 | Mirror trees not at full detail with mirror detail (size times 8) | ✅ | Night in-car at 2560x1600: slow frames 38.8% → 11.7%, GPU 18.9 → 14.8 ms measured | 2026-11-23 |
+| 16 | HUD encoders: depth-less draws stay in the open encoder (✅); HUD drawn on the resolved target (◐ `XBE_HUD_NO_MSAA=1`, off, changes HUD edges) | ✅/◐ | Night in-car 2560x1600: hud_2d 2.70 → 2.20 ms, frame GPU 15.48 → 15.25; with the second 0.71 ms, 14.99 | SDK hud-pass-breaks |
 | 15 | The rest of the in-car view's cost at 2560x1600 (about 10% slow frames, GPU p95 20 ms) | ⬜ | Not looked at | — |
 
 ## CPU and architecture (cpu-architecture.md)

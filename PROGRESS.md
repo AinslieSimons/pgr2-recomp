@@ -43,6 +43,16 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-24 - HUD and small passes on the full-size MSAA target: fewer encoders (SDK)
+
+- **Cause:** at 2560x1600 MSAA 4x the HUD alternates draws with and without a depth target on the same colour; each change ended the encoder, so every one loaded, stored and resolved the full 4x colour again (about 4 encoders, 1.9-2.7 ms GPU).
+- **Change 1, on by default (`XBE_NO_KEEP_DEPTH=1` off):** a draw with no depth target, on the colour the open encoder draws to with its depth attached, stays in that encoder: the pipeline has the depth format and the depth state neither tests, writes nor uses stencil (`metal.mm`, draw path before `OpenPass`). Not taken with a pending clear on the way or in a timing probe frame.
+- **Change 2, experiment, off (`XBE_HUD_NO_MSAA=1`):** screen-space draws go onto the resolved target, not the twin (the existing non-MSAA path; the twin is refreshed from it if drawn on later).
+- **Measured** (night in-car race, 2560x1600, MSAA 4x, one run each, GPU ms): baseline 15.48 (p95 23.78), hud_2d 2.70; change 1: 15.25 (p95 23.05), hud_2d 2.20, 2.1 fewer encoders a frame; change 2 (with 1): 14.99 (p95 22.17), hud_2d 0.71 (main and no_camera pass times rise, as the encoder time moves between them).
+- **Pictures** (demos, `fps_cap = 30`, car cube budget, trace gate, draw cull and both raster_w off): change 1 matches a baseline to 0.0-0.5% (shots 1-8). Shots 9 and 10 (the title screen's moving camera) differ by a phase of the animation, and the HUD-off-MSAA run, which also has change 1, matches the baseline there to 0.04-0.4%: timing, not drawing. Change 2 differs from the baseline by 0.04-0.4% of pixels (>8/255), at HUD edges; crops are in the notes folder (`hud_*_msaa.png`, `hud_*_nomsaa.png`).
+- **Note:** two runs of one build still fall into a few states per shot, even at lock30, so compare each shot against the baseline run it matches.
+- **Not done:** resolving only at the last encoder (3b stays dropped), the mirror's two clear-only encoders, the main view's split at the street shadows.
+
 ### 2026-11-23 - in-car slowdowns at night: the mirror's trees at full detail
 Heard in play: many slowdowns in the in-car view (night, 2560x1600 at scale 3.33, MSAA 4x, traced reflections). The log: every
 slow frame about 50 ms with 40 ms waiting for a drawable (the GPU), from the moment the mirror is drawn. The user recorded a night
