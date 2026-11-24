@@ -47,6 +47,7 @@ held equal (everything off, twice: 0.000% of pixels differ). So each change can 
 | Repeated encoder state skipped | `XBE_NO_STATESKIP=1` |
 | State compare by marks | `XBE_STATE_MARKS=0` |
 | Deferred clears | `XBE_NO_DEFER_CLEAR=1` |
+| Mirror trees at size times 8 (2026-11-23) | `PGR2_MIRROR_TREES=2` full detail as before |
 
 ## GPU and memory (perf-analysis.md)
 
@@ -67,6 +68,8 @@ held equal (everything off, twice: 0.000% of pixels differ). So each change can 
 | 11 | Drawable at the frame's size rather than 5K | ⬜ | 0.2–0.6 ms GPU, about 130 MB | — |
 | 12 | QoS, App Nap, Game Mode, pacer spin | ◐ QoS and App Nap done; Game Mode and pacer not | Steadier frames, power | SDK 6b363ae |
 | 13 | Small items: cache `ClearRects` depth state, ring size, written-set insert, PGO | ◐ written-set insert done | Under 0.5 ms each | SDK 6b363ae |
+| 14 | Mirror trees not at full detail with mirror detail (size times 8) | ✅ | Night in-car at 2560x1600: slow frames 38.8% → 11.7%, GPU 18.9 → 14.8 ms measured | 2026-11-23 |
+| 15 | The rest of the in-car view's cost at 2560x1600 (about 10% slow frames, GPU p95 20 ms) | ⬜ | Not looked at | — |
 
 ## CPU and architecture (cpu-architecture.md)
 

@@ -43,6 +43,24 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-23 - in-car slowdowns at night: the mirror's trees at full detail
+Heard in play: many slowdowns in the in-car view (night, 2560x1600 at scale 3.33, MSAA 4x, traced reflections). The log: every
+slow frame about 50 ms with 40 ms waiting for a drawable (the GPU), from the moment the mirror is drawn. The user recorded a night
+in-car race (`.local/replay/incar.pad`, its own snapshot `start-incar`; `.local/tools/incar.sh play TAG [ENV..]` in the main
+worktree), replayed with one thing off at a time. At 1280x800 the mirror's light pool, street light shadows, traced reflections,
+cone lighting and the whole first wave each changed little; `mirror_detail` off took slow frames 9% -> 0.3%, and of its parts
+the far distance and object range nothing, the trees all of it.
+- `src/game/detail.cpp`: with mirror detail, a mirror tree's size on screen times 8 instead of full detail (`PGR2_MIRROR_TREES`
+  2 full, 0 the console's; `PGR2_MIRROR_TREE_SCALE`). At the user's 2560x1600 (snapshot windowed at width 2560, height 1600):
+  full 38.8% slow, GPU 18.9 ms mean, p95 30.7; times 8 11.7%, 14.8, 21.3; times 3.2 (main view width over the mirror's) 9%,
+  14.2, but some far tree lines gone; the console's 7.9%, 14.0, more gone. Times 8's mirror shows the far trees as full detail's.
+- Also found: `state.h` is one of the shader cache's hashed sources, so the `pass_tag` field (2026-11-23) dropped every cached
+  shader; the first race after it compiled each at about 0.5 s (hitches up to 21 s), once. Engine sound cut once in that run;
+  not reproduced in demos (cold, warm, or with 0.5 s stalls every 1.5 s injected), nor in a logged play run.
+- SDK: `XBE_MUTE` silences the speakers after the `XBE_AUDIO_WAV` recording, so muted test runs record the sound.
+- Left: about 8-12% slow frames in that run at 2560x1600 with any mirror trees (GPU p95 about 20 ms); what the rest is, not
+  yet looked at.
+
 ### 2026-11-23 - flicker and odd CPU car paint since the first wave: found and fixed
 - Method: demo frame sequences locked at 30 fps (`SHOTS` at consecutive reads) repeat to the pixel when the timing features
   match (all first-wave changes off, twice: 0.000% of pixels differ), so each change compares pixel by pixel against all off

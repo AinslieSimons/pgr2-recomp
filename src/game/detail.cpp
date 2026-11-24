@@ -31,6 +31,7 @@ constexpr uint32_t kCamera = 0x3CD804, kSizeFactor = 0x2919C8, kMirrorFar = 0x29
 constexpr uint32_t kCamKind = 0x40, kCamRange = 0x20, kCamFactor = 0x24, kCarLevel = 0x15D0, kMirror = 1;
 constexpr float kConsoleSize = 11, kHighSize = 44, kFullPoints = 400;
 constexpr uint32_t kTreeLevels = 0x2DF324;
+constexpr double kMirrorTreeScale = 8;  // a mirror tree's size on screen times this (see sub_00049780 below)
 
 void PutFloat(uint32_t va, float f) { std::memcpy(&G<uint32_t>(va), &f, 4); }
 float Float(uint32_t va) {
@@ -83,5 +84,15 @@ X86_FUNC(sub_00049780) {
     __imp__sub_00049780(ctx, base);
     if (!pgr2::tree_detail) return;
     const uint32_t kind = kernel::R32(kernel::R32(pgr2::kCamera) + pgr2::kCamKind);
-    if (kind == 0 || (kind == pgr2::kMirror && pgr2::MirrorDetail())) X87_ST(0) = std::max(double(X87_ST(0)), double(std::max(pgr2::kFullPoints, pgr2::Float(pgr2::kTreeLevels)) + 1));
+    // the mirror's trees (mirror detail): their size on screen times 8, not full detail. Full detail drew every tree's leaf
+    // points out to 3000 m: a night in-car race at 2560x1600 (scale 3.33, MSAA 4x) had 39% of frames slow, GPU 18.9 ms a
+    // frame. Times 8: 12%, 14.8 ms, and the mirror's far tree lines as full detail's; times 3.2 (the main view's width over
+    // the mirror's) 9% but some far trees gone; the console's 8%, more gone. PGR2_MIRROR_TREES=2 full, 0 the console's;
+    // PGR2_MIRROR_TREE_SCALE=N another factor.
+    static const int mirror_trees = std::getenv("PGR2_MIRROR_TREES") ? std::atoi(std::getenv("PGR2_MIRROR_TREES")) : 1;
+    static const double scale = std::getenv("PGR2_MIRROR_TREE_SCALE") ? std::atof(std::getenv("PGR2_MIRROR_TREE_SCALE")) : pgr2::kMirrorTreeScale;
+    const double full = double(std::max(pgr2::kFullPoints, pgr2::Float(pgr2::kTreeLevels)) + 1);
+    if (kind == 0) X87_ST(0) = std::max(double(X87_ST(0)), full);
+    else if (kind == pgr2::kMirror && pgr2::MirrorDetail() && mirror_trees == 2) X87_ST(0) = std::max(double(X87_ST(0)), full);
+    else if (kind == pgr2::kMirror && pgr2::MirrorDetail() && mirror_trees == 1) X87_ST(0) = double(X87_ST(0)) * scale;
 }
