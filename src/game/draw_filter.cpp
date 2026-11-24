@@ -1,5 +1,7 @@
 // PGR2's draws the renderer changes (gpu::g_draw_filter)
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 
 #include <cstring>
@@ -151,7 +153,15 @@ OneShadowEach g_one_shadow;
 // perf (app/perf.h): which part of the frame a draw belongs to, by the camera being drawn (0x3CD804, its kind at +0x40:
 // 0 main, 1 mirror, 2 reflection cube, 3 light pool), a car's own cube being drawn, or the water's reflection target.
 // The HUD and menus count with the camera last drawn, or "other" outside a race.
-uint32_t g_view_camera = 0;  // the last main view's camera: at a present none is being drawn
+std::atomic<uint32_t> g_view_camera{0};  // the last main view's camera: at a present none is being drawn
+// perf::g_draw_tag, at each draw on the title's thread while recording: the kind of the camera being drawn plus 1 (0 none)
+uint32_t DrawTag() {
+    const uint32_t cam = kernel::R32(0x3CD804);
+    if (!cam) return 0;
+    const uint32_t kind = kernel::R32(cam + 0x40);
+    if (kind == 0) g_view_camera.store(cam, std::memory_order_relaxed);
+    return kind < 0xFF ? kind + 1 : 0;
+}
 enum Pass { kOther, kMain, kMirror, kCube, kCarCubes, kLightPool, kWater, kHud2d, kNoCamera, kShadowMap, kStreetShadow };
 enum Kind { kKindWorld, kKindBlended, kKindCar, kKindWater, kKindPoints, kKind2d };
 void LabelPass(const gpu::State& s) {
@@ -171,10 +181,11 @@ void LabelPass(const gpu::State& s) {
     else if (pgr2::InWaterReflection(s)) pass = kWater;
     else if (pgr2::g_extra_cube) pass = kCarCubes;
     else if (flat) pass = kHud2d;
-    else if (!kernel::R32(0x3CD804)) pass = kNoCamera;
-    else if (const uint32_t cam = kernel::R32(0x3CD804)) {
-        if (kernel::R32(cam + 0x40) == 0) g_view_camera = cam;
-        switch (kernel::R32(cam + 0x40)) {
+    else if (!(s.pass_tag >> 24)) pass = kNoCamera;
+    else {
+        // the camera's kind when the draw was made (DrawTag, on the title's thread): read here, the camera at 0x3CD804 is
+        // whichever the title has reached since, and main view draws were counted as no camera or the mirror now and then
+        switch ((s.pass_tag >> 24) - 1) {
         case 0: pass = kMain; break;
         case 1: pass = kMirror; break;
         case 2: pass = kCube; break;
@@ -231,22 +242,41 @@ void InstallDrawFilter() {
     perf::SetKindNames({"world", "blended", "car", "water", "points", "2d"});                                             // Kind, in order
     perf::SetZoneNames({"game_view", "water_view", "cube_pass", "car_cubes", "flush", "queue_cars", "world_draw", "shadows", "night_pass", "street_light"});  // ZoneId, src/game/perf_zones.h
     // the city (the race's index), a replay (as the pause menu tells one), the view mode, the cars in the race
-    perf::SetState({"city", "replay", "view_mode", "cars", "street_shadows", "night_cars", "night_lights", "cubes_rested"}, []() -> std::vector<int64_t> {
+    // and where the main view's camera is (metres, x and z across, y up) and faces (degrees: heading about y, pitch), to find
+    // the places slow frames come from
+    perf::SetState({"city", "replay", "view_mode", "cars", "street_shadows", "night_cars", "night_lights", "cubes_rested", "cam_x", "cam_y",
+                    "cam_z", "cam_heading", "cam_pitch"}, []() -> std::vector<int64_t> {
         uint32_t shadows = 0, cars = 0, lights = 0;
         pgr2::TakeNightShadowCounts(shadows, cars, lights);
         const int32_t mode = int32_t(kernel::R32(0x383190));
         // read between frames, while the game may be tearing a race down: only what looks like an address in its memory
-        const uint32_t held = g_view_camera ? kernel::R32(g_view_camera + 0x10) : 0;
+        const uint32_t cam = g_view_camera.load(std::memory_order_relaxed);
+        const uint32_t held = cam ? kernel::R32(cam + 0x10) : 0;
         const uint32_t viewer = held >= 0x10000 && held < 0x4000000 ? held : 0;
+        // its place at +0xE0; its view (+0xF0, row vectors) has the direction it faces in its third column
+        float place[3] = {}, view[16] = {};
+        int64_t heading = -1, pitch = 0;
+        if (cam) {
+            std::memcpy(place, &kernel::G<uint8_t>(cam + 0xE0), sizeof place);
+            std::memcpy(view, &kernel::G<uint8_t>(cam + 0xF0), sizeof view);
+            const float fx = view[2], fy = view[6], fz = view[10];
+            if (std::isfinite(fx) && std::isfinite(fy) && std::isfinite(fz) && fx * fx + fz * fz > 1e-6f) {
+                heading = std::lround(std::atan2(fx, fz) * 57.29578f + 360) % 360;
+                pitch = std::lround(std::asin(std::clamp(fy, -1.0f, 1.0f)) * 57.29578f);
+            }
+            for (float& v : place) v = std::isfinite(v) && std::fabs(v) < 1e7f ? v : 0;
+        }
         return {int32_t(kernel::R32(0x38317C)), mode >= 0 && mode < 64 && (kernel::G<uint8_t>(0x34C2B0 + uint32_t(mode) * 0x4C) & 4) ? 1 : 0,
                 viewer ? int32_t(kernel::R32(viewer + 0x128)) : -1, int32_t(kernel::R32(0x297390 + 0x0C)), int64_t(shadows), int64_t(cars),
-                int64_t(lights), int64_t(pgr2::g_cubes_rested.load(std::memory_order_relaxed))};
+                int64_t(lights), int64_t(pgr2::g_cubes_rested.load(std::memory_order_relaxed)), int64_t(std::lround(place[0])),
+                int64_t(std::lround(place[1])), int64_t(std::lround(place[2])), heading, pitch};
     });
     const char* nearer = std::getenv("PGR2_SHADOW_NEARER");
     bool shadow = nearer && *nearer == '1';
     g_skip_error_material = pgr2::dlc;
     const char* trace = std::getenv("PGR2_TRACE_SHADOW");
     g_trace_shadow = trace && *trace == '1';
+    perf::g_draw_tag = DrawTag;
     gpu::g_draw_filter = Filter;
     if (shadow) LOGR("pgr2: PGR2_SHADOW_NEARER=1, draw filter installed (car shadow pass nearer)");
     if (g_skip_error_material) LOGR("pgr2: DLC cities on, draws with PGR2's error material are left out");
