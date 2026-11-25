@@ -3,12 +3,16 @@
 // that gets a ground shadow (car_shadows.cpp draws each its own map) keeps that map in a slot of its own until the cars are
 // drawn, and each car draw of the main view reads its car's map in the pixel shader (gpu::DrawAdjust::self_map).
 //
+// The maps are drawn before the cars are (car_shadows.cpp SelfShadowMaps): the cars' solid paint comes between the game's
+// own map and its ground mesh pass, which reads the others' maps from their slots afterwards.
+//
 // Title thread: each map's texture matrix is read back from c[0x8F] to c[0x92] after 0x1892E0 (as the ground mesh reads it:
 // the camera's view space to map texels and depth). The followed car keeps the game's own surface, which holds its map when
-// the cars are flushed; the others' go to slots at a fixed 2 renderer pixels a guest pixel. In the views where the game leaves
+// the cars are flushed; the others' go to slots 2048 renderer pixels across. In the views where the game leaves
 // the followed car's map empty (0x188C20) but still draws the car, its map is drawn into a slot too. Once the maps of the
 // main view are drawn, the set is published and its number put in gpu::g_pass_tag, which each draw carries to the render
-// thread; the main view's flush takes it off again.
+// thread. The tag stays on until the next set; a set is read in the frame it first reaches a draw and the one after, so
+// that a menu's cars after a race read none.
 //
 // Render thread: a car draw's place in the camera's view comes from its constants (car_reflections.cpp CarLensDraw), and it
 // takes the map of the car nearest that place.
@@ -55,15 +59,25 @@ constexpr uint32_t kSetSurfaceHeader = 0x1E0604;  // XGSetSurfaceHeader (width, 
 constexpr uint32_t kSetTextureHeader = 0x1E0645;  // XGSetTextureHeader (w, h, levels, usage, format, pool, header, data, pitch)
 constexpr uint32_t kFormatDepth = 0x30, kFormatColour = 0x11;  // LIN_D16 (as the game's map), the map's colour surface
 constexpr uint32_t kMatrixRegister = 143;  // c[0x8F] on: the map's texture matrix, transposed
+constexpr uint32_t kGroundMesh = 0x21920;  // thiscall on the car
+constexpr uint32_t kCullModeCopy = 0x486146, kCullMap = 0x900;  // the game's copy of the cull mode, the map's
+constexpr uint32_t kZEnableCopy = 0x486148, kZEnableW = 2;
+constexpr uint32_t kSetCullMode = 0x1C11D0, kSetZEnable = 0x1C20F0;  // stdcall (value)
+constexpr uint32_t kCameraSetup = 0x185640;   // thiscall on the camera
+constexpr uint32_t kSetVSConstant = 0x1BFEF0;  // fastcall (ecx register, edx data; bytes / 4)
 constexpr uint32_t kBiasSlope = 0x293D10, kBiasOffset = 0x293D14;  // the map draw's polygon offset (floats, 8 and 128)
 constexpr uint32_t kArena = 0x75000000, kArenaBytes = 0x03000000;  // past planar_water.cpp's memory, up to night_shadows.cpp's
-constexpr float kSlotScale = 2.0f;  // renderer pixels a slot's pixel: 2048 across for the game's 1024
+// a slot's width in renderer pixels, whatever the game's map size (512 seen in races: the game's own surface is 1707 across
+// at render scale 3.33)
+constexpr uint32_t kSlotPixels = 2048;
 constexpr uint32_t kSlots = 8;      // a race's cars
 constexpr uint32_t kEntries = 9;    // the slots and the followed car in the game's own surface
 constexpr uint32_t kSets = 32;      // published sets: more than the render thread is ever behind
 constexpr uint32_t kTagShift = 8, kTagMask = 0x3Fu << kTagShift;  // gpu::State::pass_tag: the set's number from 1
 constexpr float kMatch = 3.5f;      // metres from a car's place its draws' origins lie (wheels about 1.6)
-constexpr float kFadeFrom = 60.0f, kFadeTo = 90.0f;  // metres from the eye: far cars' maps and meshes differ too much
+// cars small on screen fade out, by the metres a console pixel spans at the car (about 60 and 90 m off through the race
+// camera's lens). By size, not distance: the replays' long lenses fill the frame with cars 75 to 140 m off
+constexpr float kFadeFrom = 0.11f, kFadeTo = 0.17f;
 
 struct Entry {
     uint32_t car = 0, texture = 0, size = 0;
@@ -71,12 +85,14 @@ struct Entry {
     float matrix[16] = {};  // map = (dot(c0, p1), dot(c1, p1), ...): the four constants, p1 the place in view and 1
 };
 struct Set {
+    uint32_t serial = 0;  // from 1, each set published
     uint32_t count = 0;
     Entry entry[kEntries];
 };
 Set g_current;       // the title thread's, being drawn
 Set g_sets[kSets];   // published: written before the tag that names them reaches a draw
-uint32_t g_next = 0;
+const Set* g_published = nullptr;  // the title thread's: the set last published
+uint32_t g_next = 0, g_upload = 0;
 
 struct Slot {
     uint32_t surface = 0, colour = 0, texture = 0, data = 0;
@@ -102,13 +118,17 @@ bool Enabled() {
     return env >= 0 ? env != 0 : car_self_shadows;
 }
 
+}  // namespace
+
 // the maps being drawn are the main view's, by day, on a renderer that reads them
-bool Active() {
+bool SelfShadowActive() {
     if (!Enabled() || !gpu::g_self_shadow_backend.load(std::memory_order_relaxed) || R32(kNight) == 1 || DrawingWaterReflection())
         return false;
     const uint32_t camera = R32(kCamera);
     return camera && R32(camera + kCamKind) == 0;
 }
+
+namespace {
 
 bool EnsureSlot(X86Context& ctx, uint32_t i) {
     Slot& t = g_slots[i];
@@ -119,10 +139,11 @@ bool EnsureSlot(X86Context& ctx, uint32_t i) {
         if (!g_map_size || g_map_size > 2048) return false;
         // the renderer takes any depth target as 4 bytes a pixel and reads that much of it: room for it
         g_slot_bytes = (0x1000 + g_map_size * g_map_size * 4 + 0xFFF) & ~0xFFFu;
-        gpu::g_fixed_scale2 = kSlotScale;
+        const float scale = std::clamp(float(kSlotPixels) / float(g_map_size), 1.0f, 4.0f);
+        gpu::g_fixed_scale2 = scale;
         gpu::g_fixed_scale2_lo = kArena;
         gpu::g_fixed_scale2_hi = kArena + kArenaBytes;
-        LOGR("car self shadows: maps of %ux%u, drawn at %.1f", g_map_size, g_map_size, kSlotScale);
+        LOGR("car self shadows: maps of %ux%u, drawn at %.1f", g_map_size, g_map_size, scale);
     }
     if (uint64_t(i + 1) * g_slot_bytes > kArenaBytes) return false;
     const uint32_t at = kArena + i * g_slot_bytes, s = g_map_size;
@@ -174,7 +195,7 @@ void Note(uint32_t car, uint32_t texture) {
 struct SelfShadowBias {
     bool on;
     float slope = 0, offset = 0;
-    SelfShadowBias() : on(Active()) {
+    SelfShadowBias() : on(SelfShadowActive()) {
         if (!on) return;
         static const auto wanted = [] {
             std::pair<float, float> v{3.0f, 64.0f};
@@ -200,13 +221,12 @@ void SelfShadowDrawGameMap(X86Context& ctx, uint8_t* base, void (*draw)(X86Conte
 
 // the followed car's map in the game's own surface, just drawn
 void SelfShadowNoteGameMap(uint32_t car) {
-    if (Active()) Note(car, R32(kMapTexture));
+    if (SelfShadowActive()) Note(car, R32(kMapTexture));
 }
 
-// another car's map into a slot of its own, kept until the cars are drawn: the slot's texture for its ground mesh, or 0 to draw
-// it into the game's surface as before
-uint32_t SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength) {
-    if (!Active() || g_slots_used >= kSlots || !EnsureSlot(ctx, g_slots_used)) return 0;
+// a car's map into a slot of its own, kept for its draws and its ground mesh: true when drawn
+bool SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength) {
+    if (!SelfShadowActive() || g_slots_used >= kSlots || !EnsureSlot(ctx, g_slots_used)) return false;
     const Slot& t = g_slots[g_slots_used++];
     const uint32_t surface = R32(kMapSurface), colour = R32(kMapColour);
     kernel::W32(kMapSurface, t.surface);
@@ -216,15 +236,51 @@ uint32_t SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength) {
     kernel::W32(kMapSurface, surface);
     kernel::W32(kMapColour, colour);
     Note(car, t.texture);
-    return t.texture;
+    return true;
+}
+
+// the car's ground mesh (0x21920) reading its slot's map, in place of drawing the map again: the states the map's draw
+// leaves, which the mesh draws with, its matrix back at c[0x8F] and its texture in the map's place (as night_shadows.cpp
+// DrawMesh). False where the car has no slot in the view's set
+bool SelfShadowGroundMesh(X86Context& ctx, uint32_t car) {
+    if (!SelfShadowActive() || !g_published) return false;
+    const Entry* e = nullptr;
+    for (uint32_t i = 0; i < g_published->count; i++)
+        if (g_published->entry[i].car == car) e = &g_published->entry[i];
+    if (!e || e->texture == R32(kMapTexture)) return false;
+    const uint32_t camera = R32(kCamera);
+    if (kernel::R16(kCullModeCopy) != kCullMap) {
+        kernel::W16(kCullModeCopy, kCullMap);
+        kernel::CallGuest(ctx, kSetCullMode, {kCullMap});
+    }
+    if (kernel::G<uint8_t>(kZEnableCopy) != kZEnableW) {
+        kernel::G<uint8_t>(kZEnableCopy) = kZEnableW;
+        kernel::CallGuest(ctx, kSetZEnable, {kZEnableW});
+    }
+    ctx.ecx = camera;
+    kernel::CallGuest(ctx, kCameraSetup, {});
+    if (!g_upload) g_upload = mem::AllocSystem(sizeof(e->matrix), 16);
+    std::memcpy(&kernel::G<uint8_t>(g_upload), e->matrix, sizeof(e->matrix));
+    ctx.ecx = 0x8F;
+    ctx.edx = g_upload;
+    kernel::CallGuest(ctx, kSetVSConstant, {16});
+    const uint32_t games_map = R32(kMapTexture);
+    kernel::W32(kMapTexture, e->texture);
+    ctx.ecx = car;
+    kernel::CallGuest(ctx, kGroundMesh, {});
+    kernel::W32(kMapTexture, games_map);
+    return true;
 }
 
 // the view's maps are drawn: the set goes to its car draws
 void SelfShadowPublish() {
-    if (!Active()) return;
+    if (!SelfShadowActive()) return;
     if (g_current.count) {
         const uint32_t n = g_next++ % kSets;
+        static uint32_t serial = 0;
+        g_current.serial = ++serial;
         g_sets[n] = g_current;
+        g_published = &g_sets[n];
         std::atomic_thread_fence(std::memory_order_release);
         gpu::g_pass_tag = (gpu::g_pass_tag & ~kTagMask) | (n + 1) << kTagShift;
         static bool said = false;  // said without the draws' own line: no car draw carried the tag
@@ -232,11 +288,6 @@ void SelfShadowPublish() {
     }
     g_current.count = 0;
     g_slots_used = 0;
-}
-
-// the camera's draw lists flushed (car_reflections.cpp, 0x186B20): after the main view's no more draws read its maps
-void SelfShadowFlushed(uint32_t camera_kind) {
-    if (camera_kind == 0) gpu::g_pass_tag &= ~kTagMask;
 }
 
 // the draw filter's part (src/game/draw_filter.cpp), on the render thread
@@ -247,6 +298,10 @@ void CarSelfShadowDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     if (!CarLensDraw(s, origin, from)) return;
     std::atomic_thread_fence(std::memory_order_acquire);
     const Set& set = g_sets[tag - 1];
+    static uint32_t seen_serial = 0;
+    static uint64_t seen_frame = 0;
+    if (set.serial != seen_serial) seen_serial = set.serial, seen_frame = adjust.frame;
+    else if (adjust.frame > seen_frame + 1) return;  // the race has stopped drawing maps
     const Entry* best = nullptr;
     float best_d2 = kMatch * kMatch;
     float nearest = 1e30f;  // any entry's, for the log
@@ -272,13 +327,14 @@ void CarSelfShadowDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
         next_say = adjust.frame + 600;
     }
     if (!best) return;
-    const float eye = std::sqrt(best->at[0] * best->at[0] + best->at[1] * best->at[1] + best->at[2] * best->at[2]);
-    const float fade = std::clamp((kFadeTo - eye) / (kFadeTo - kFadeFrom), 0.0f, 1.0f);
+    // from's first column: the view's move for a console pixel across, a metre ahead
+    const float pixel = std::sqrt(from[0] * from[0] + from[4] * from[4] + from[8] * from[8]) * std::fabs(best->at[2]);
+    const float fade = std::clamp((kFadeTo - pixel) / (kFadeTo - kFadeFrom), 0.0f, 1.0f);
     const float strength = fade * float(std::min<uint32_t>(car_self_shadow_strength, 100)) / 100.0f;
     if (strength <= 0) return;
     static const auto tune = [] {
         struct {
-            float normal = 1.5f, light = 1.0f, radius = 1.0f;
+            float normal = 1.5f, light = 1.0f, radius = 0.6f;
         } v;
         if (const char* e = std::getenv("PGR2_CAR_SELF_TUNE")) std::sscanf(e, "%f %f %f", &v.normal, &v.light, &v.radius);
         return v;

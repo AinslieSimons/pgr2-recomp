@@ -45,7 +45,6 @@ std::atomic<uint32_t> g_cubes_rested{0};  // the perf recorder's: other cars' cu
 bool g_extra_cube = false;
 extern const uint32_t kPassTagCube = 1, kPassTagCarCube = 2;  // gpu::State::pass_tag bits (src/game/draw_filter.cpp reads them)  // a car's own cube being drawn (src/game/hooks.cpp draws its every face)
 bool CarCubeFor(const gpu::State& s, uint32_t& cube);  // below
-void SelfShadowFlushed(uint32_t camera_kind);          // src/game/car_self_shadow.cpp
 bool InWaterReflection(const gpu::State& s);  // src/game/planar_water.cpp
 
 namespace {
@@ -438,9 +437,7 @@ X86_FUNC(sub_00186B20) {
         ctx.ecx = camera;
     }
     perf::Zone zone(pgr2::kZFlush);
-    const uint32_t kind = active ? R32(active + kCamKind) : ~0u;
     __imp__sub_00186B20(ctx, base);
-    SelfShadowFlushed(kind);
 }
 
 // the performance recorder's view of two functions nothing else overrides
