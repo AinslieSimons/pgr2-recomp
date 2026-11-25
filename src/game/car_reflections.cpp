@@ -45,6 +45,7 @@ std::atomic<uint32_t> g_cubes_rested{0};  // the perf recorder's: other cars' cu
 bool g_extra_cube = false;
 extern const uint32_t kPassTagCube = 1, kPassTagCarCube = 2;  // gpu::State::pass_tag bits (src/game/draw_filter.cpp reads them)  // a car's own cube being drawn (src/game/hooks.cpp draws its every face)
 bool CarCubeFor(const gpu::State& s, uint32_t& cube);  // below
+void SelfShadowFlushed(uint32_t camera_kind);          // src/game/car_self_shadow.cpp
 bool InWaterReflection(const gpu::State& s);  // src/game/planar_water.cpp
 
 namespace {
@@ -178,6 +179,92 @@ Program ReadProgram(const gpu::VertexShader& vs) {
     return p;
 }
 
+const Program& ProgramFor(const gpu::State& s) {  // the render thread's
+    static std::unordered_map<uint64_t, Program> programs;
+    // a program's first draw reaches the filters before the backend has hashed it (gpu::EnsureProgramHash, the same hash)
+    const uint64_t hash = s.vs->hash ? s.vs->hash : gpu::Hash(s.vs->program.data(), s.vs->program.size() * 4) | 1;
+    auto [it, fresh] = programs.try_emplace(hash);
+    if (fresh) {
+        it->second = ReadProgram(*s.vs);
+        if (it->second.rows >= 0)
+            LOGR("pgr2: car draws: vertex shader %08X (modes %X) puts its vertex in the %s world by c[%d]", s.vs_handle,
+                 s.rs[gpu::kRsPsTextureModes], it->second.absolute ? "absolute" : "eye's", it->second.rows);
+        else LOGR("pgr2: car draws: vertex shader %08X (modes %X) has no world rows: left as it is", s.vs_handle, s.rs[gpu::kRsPsTextureModes]);
+    }
+    return it->second;
+}
+
+// a car draw in the camera's view (the eye at 0, x right, y up, z ahead, metres): world, its object to there, and from, the
+// pixel's place there from (x w, y w, w, 1) with x and y the console pixel; turn, the rotation from the program's world
+bool LensFrame(const gpu::State& s, const Program& prog, Affine& world, Affine& from, float turn_cam[9]) {
+    world = Rows(s, prog.rows);
+    // the pixel's place: x w, y w, w (console pixels) back through the screen transform's x, y and w rows to the object,
+    // then into the world
+    Affine screen, back;
+    for (int c = 0; c < 4; c++) {
+        screen.m[c] = s.vsc[kScreen][size_t(c)];
+        screen.m[4 + c] = s.vsc[kScreen + 1][size_t(c)];
+        screen.m[8 + c] = s.vsc[kScreen + 3][size_t(c)];
+    }
+    if (!Invert(screen, back)) return false;
+    const auto &k = s.vsc[kScale], &o = s.vsc[kOffset];
+    if (k[0] == 0 || k[1] == 0) return false;
+    Affine unscale;  // (x w, y w, w) to the transform's x, y, w
+    unscale.m[0] = 1 / k[0], unscale.m[2] = -o[0] / k[0];
+    unscale.m[5] = 1 / k[1], unscale.m[6] = -o[1] / k[1];
+    const Affine to_object = Mul(back, unscale);
+    if (prog.absolute) {
+        // the other cars' world rows leave out the model's size (their vertices are a tenth of a metre a unit), which only
+        // their screen transform has: it puts the eye (w 0) a tenth as far from the car as c[126] is. That ratio is the size
+        float d_eye = 0, d_screen = 0;
+        for (int r = 0; r < 3; r++) {
+            const float t = world.m[r * 4 + 3];
+            const float e = world.m[r * 4] * to_object.m[3] + world.m[r * 4 + 1] * to_object.m[7] + world.m[r * 4 + 2] * to_object.m[11] + t;
+            d_eye += (t - s.vsc[kEye][size_t(r)]) * (t - s.vsc[kEye][size_t(r)]);
+            d_screen += (t - e) * (t - e);
+        }
+        if (!(d_screen > 1e-6f)) return false;
+        const float size = std::sqrt(d_eye / d_screen);
+        static bool told = false;
+        if (!told) told = true, LOGR("pgr2: car draws: other cars' models are %.3f times their world rows", size);
+        // the scene is centred on the eye: frames apart, only each car's place relative to it matters
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 3; c++) world.m[r * 4 + c] *= size;
+            world.m[r * 4 + 3] -= s.vsc[kEye][size_t(r)];
+        }
+    }
+    // one frame for every car: the followed car's programs put it in a world turned with the camera, the others' in the
+    // city's own, so each is taken into the camera's: its own frame turned about the eye by the rotation the frame's
+    // projection (screen after world, back) shows. That projection is the same lens for every car in the view, so the
+    // rotation, read off its w row, then its y and x rows (each less what the rows below already give), is each frame's own
+    {
+        Affine inv_world;
+        if (!Invert(world, inv_world)) return false;
+        const Affine lens = Mul(screen, inv_world);
+        const Affine eye_of = Mul(world, to_object);
+        float rows[3][3];
+        for (int r = 2; r >= 0; r--) {
+            float v[3] = {lens.m[r * 4], lens.m[r * 4 + 1], lens.m[r * 4 + 2]};
+            for (int q = r + 1; q < 3; q++) {
+                const float d = v[0] * rows[q][0] + v[1] * rows[q][1] + v[2] * rows[q][2];
+                for (int c = 0; c < 3; c++) v[c] -= d * rows[q][c];
+            }
+            const float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (!(n > 0)) return false;
+            for (int c = 0; c < 3; c++) rows[r][c] = v[c] / n;
+        }
+        Affine cam;
+        for (int r = 0; r < 3; r++) {
+            float t = 0;
+            for (int c = 0; c < 3; c++) cam.m[r * 4 + c] = turn_cam[r * 3 + c] = rows[r][c], t += rows[r][c] * eye_of.m[c * 4 + 3];
+            cam.m[r * 4 + 3] = -t;
+        }
+        world = Mul(cam, world);
+    }
+    from = Mul(world, to_object);
+    return true;
+}
+
 }  // namespace
 // the main view: drawn into a target the size of the screen (not a reflection cube's face), across it (not the mirror),
 // and not the water's reflection, the scene drawn upside down below the water (whose cars put in the scene upside down
@@ -206,16 +293,7 @@ uint64_t MeshKey(const gpu::State& s, const gpu::DrawAdjust& a) {
 
 void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     if (!traced_reflections || !s.vs || !(s.vs_handle & 1) || !s.textures[3] || !CarModes(s.rs[gpu::kRsPsTextureModes])) return;
-    static std::unordered_map<uint64_t, Program> programs;
-    auto [it, fresh] = programs.try_emplace(s.vs->hash);
-    if (fresh) {
-        it->second = ReadProgram(*s.vs);
-        if (it->second.rows >= 0)
-            LOGR("pgr2: traced reflections: vertex shader %08X (modes %X) puts its vertex in the %s world by c[%d]", s.vs_handle,
-                 s.rs[gpu::kRsPsTextureModes], it->second.absolute ? "absolute" : "eye's", it->second.rows);
-        else LOGR("pgr2: traced reflections: vertex shader %08X (modes %X) has no world rows: left as it is", s.vs_handle, s.rs[gpu::kRsPsTextureModes]);
-    }
-    const Program& prog = it->second;
+    const Program& prog = ProgramFor(s);
     // PGR2_TRACE_DRAWLOG="frame frame ..": every car draw of those frames, its program, kind and size
     static const std::vector<uint64_t> draw_log = [] {
         std::vector<uint64_t> v;
@@ -241,77 +319,15 @@ void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
         g_this.clear();
         g_frame = adjust.frame;
     }
-    Affine world = Rows(s, prog.rows);
-    // the pixel's place: x w, y w, w (console pixels) back through the screen transform's x, y and w rows to the object,
-    // then into the world
-    Affine screen, back;
-    for (int c = 0; c < 4; c++) {
-        screen.m[c] = s.vsc[kScreen][size_t(c)];
-        screen.m[4 + c] = s.vsc[kScreen + 1][size_t(c)];
-        screen.m[8 + c] = s.vsc[kScreen + 3][size_t(c)];
-    }
-    if (!Invert(screen, back)) return;
-    const auto &k = s.vsc[kScale], &o = s.vsc[kOffset];
-    if (k[0] == 0 || k[1] == 0) return;
-    Affine unscale;  // (x w, y w, w) to the transform's x, y, w
-    unscale.m[0] = 1 / k[0], unscale.m[2] = -o[0] / k[0];
-    unscale.m[5] = 1 / k[1], unscale.m[6] = -o[1] / k[1];
-    const Affine to_object = Mul(back, unscale);
-    if (prog.absolute) {
-        // the other cars' world rows leave out the model's size (their vertices are a tenth of a metre a unit), which only
-        // their screen transform has: it puts the eye (w 0) a tenth as far from the car as c[126] is. That ratio is the size
-        float d_eye = 0, d_screen = 0;
-        for (int r = 0; r < 3; r++) {
-            const float t = world.m[r * 4 + 3];
-            const float e = world.m[r * 4] * to_object.m[3] + world.m[r * 4 + 1] * to_object.m[7] + world.m[r * 4 + 2] * to_object.m[11] + t;
-            d_eye += (t - s.vsc[kEye][size_t(r)]) * (t - s.vsc[kEye][size_t(r)]);
-            d_screen += (t - e) * (t - e);
-        }
-        if (!(d_screen > 1e-6f)) return;
-        const float size = std::sqrt(d_eye / d_screen);
-        static bool told = false;
-        if (!told) told = true, LOGR("pgr2: traced reflections: other cars' models are %.3f times their world rows", size);
-        // the scene is centred on the eye: frames apart, only each car's place relative to it matters
-        for (int r = 0; r < 3; r++) {
-            for (int c = 0; c < 3; c++) world.m[r * 4 + c] *= size;
-            world.m[r * 4 + 3] -= s.vsc[kEye][size_t(r)];
-        }
-    }
-    // one frame for every car: the followed car's programs put it in a world turned with the camera, the others' in the
-    // city's own, so each is taken into the camera's: its own frame turned about the eye by the rotation the frame's
-    // projection (screen after world, back) shows. That projection is the same lens for every car in the view, so the
-    // rotation, read off its w row, then its y and x rows (each less what the rows below already give), is each frame's own
+    Affine world, from;
     float turn_cam[9];
-    {
-        Affine inv_world;
-        if (!Invert(world, inv_world)) return;
-        const Affine lens = Mul(screen, inv_world);
-        const Affine eye_of = Mul(world, to_object);
-        float rows[3][3];
-        for (int r = 2; r >= 0; r--) {
-            float v[3] = {lens.m[r * 4], lens.m[r * 4 + 1], lens.m[r * 4 + 2]};
-            for (int q = r + 1; q < 3; q++) {
-                const float d = v[0] * rows[q][0] + v[1] * rows[q][1] + v[2] * rows[q][2];
-                for (int c = 0; c < 3; c++) v[c] -= d * rows[q][c];
-            }
-            const float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-            if (!(n > 0)) return;
-            for (int c = 0; c < 3; c++) rows[r][c] = v[c] / n;
-        }
-        Affine cam;
-        for (int r = 0; r < 3; r++) {
-            float t = 0;
-            for (int c = 0; c < 3; c++) cam.m[r * 4 + c] = turn_cam[r * 3 + c] = rows[r][c], t += rows[r][c] * eye_of.m[c * 4 + 3];
-            cam.m[r * 4 + 3] = -t;
-        }
-        world = Mul(cam, world);
-    }
-    Affine from = Mul(world, to_object);
+    if (!LensFrame(s, prog, world, from, turn_cam)) return;
     // PGR2_TRACE_CHECK=frame: a few vertices of each car draw that frame through the game's own projection and back
     static const uint64_t check = std::getenv("PGR2_TRACE_CHECK") ? std::strtoull(std::getenv("PGR2_TRACE_CHECK"), nullptr, 10) : 0;
     if (check && adjust.frame == check) {
         std::vector<float> tri;
         gpu::DrawTriangles(s, 5, adjust.start, adjust.count - adjust.count % 3, adjust.indices, 0, tri);
+        const auto &k = s.vsc[kScale], &o = s.vsc[kOffset];
         for (size_t i = 0; i + 2 < tri.size() && i < 9; i += 3) {
             const float v[4] = {tri[i], tri[i + 1], tri[i + 2], 1};
             auto dot = [&](int r) { return v[0] * s.vsc[size_t(r)][0] + v[1] * s.vsc[size_t(r)][1] + v[2] * s.vsc[size_t(r)][2] + s.vsc[size_t(r)][3]; };
@@ -393,6 +409,20 @@ void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     adjust.trace_range[1] = 0.05f;
 }
 
+// the self shadows' part (src/game/car_self_shadow.cpp): a car draw of the main view, its object's origin in the camera's
+// view and the pixel's place there (3 rows of 4, from (x w, y w, w, 1), x and y the console pixel)
+bool CarLensDraw(const gpu::State& s, float origin[3], float from_out[12]) {
+    if (!s.vs || !(s.vs_handle & 1) || !s.rt.data || !CarModes(s.rs[gpu::kRsPsTextureModes]) || !MainView(s)) return false;
+    const Program& prog = ProgramFor(s);
+    if (prog.rows < 0) return false;
+    Affine world, from;
+    float turn_cam[9];
+    if (!LensFrame(s, prog, world, from, turn_cam)) return false;
+    for (int r = 0; r < 3; r++) origin[r] = world.m[r * 4 + 3];
+    std::memcpy(from_out, from.m, sizeof(from.m));
+    return true;
+}
+
 // the frame's draw lists flushed (thiscall, the camera): for the cube camera, the cars other than the followed one queued
 // first, as the main view does
 X86_EXTERN_FUNC(__imp__sub_00186B20);
@@ -408,7 +438,9 @@ X86_FUNC(sub_00186B20) {
         ctx.ecx = camera;
     }
     perf::Zone zone(pgr2::kZFlush);
+    const uint32_t kind = active ? R32(active + kCamKind) : ~0u;
     __imp__sub_00186B20(ctx, base);
+    SelfShadowFlushed(kind);
 }
 
 // the performance recorder's view of two functions nothing else overrides

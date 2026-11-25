@@ -37,11 +37,35 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
 - Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
   city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
+- Car self shadows (2026-11-24, branch car-self-shadow, Metal, by day): written, not built or run
 - Doppler (2026-11-21, F1 > doppler, Recomp > Game; 100 real for the cars by default, 0 the console's own): heard on the
   Mac at Real and kept; Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent
 
 ## Log
+
+### 2026-11-24 - cars shadow themselves in the sun, by day, Metal (branch car-self-shadow, SDK car-self-shadow; NOT built or run)
+
+Option B of the car self-shadow plan. Each car's sun map (car_shadows.cpp already draws one a car for the ground) is kept
+until the cars are drawn, and each car draw of the main view reads its own car's in the pixel shader.
+- Maps: the followed car keeps the game's surface; the others go to slots at 2048 across (0x75000000, a second fixed scale
+  range). The matrix is read back from c[143..146]. In a view whose own car map the game leaves empty but whose car is
+  drawn, one is drawn into a slot (the bumper view does not draw the car, so there it shades the other cars only).
+- Draws: matched to a map by the car's place in the camera's view (car_reflections.cpp CarLensDraw, the traced
+  reflections' reconstruction). The set of maps travels in gpu::State::pass_tag bits 8-13.
+- Shader (PixelKey::self): in place of stage 1's comparison where the console has one (the followed car, glass, parts),
+  else v0 times it (other cars' paint). Normal and light offsets, 9 taps. The map draws' polygon offset is lighter while on
+  (3, 64 against the console's 8, 128); the ground shadows read the same maps.
+- Settings: car_self_shadows (on), car_self_shadow_strength (100). Other cars need cpu_car_shadows.
+- Checked: -fsyntax-only on the changed C++ and .mm. Not built, not run: the new shader text has not been through Metal's
+  compiler (if it failed, those car draws would be missing).
+- The shader generators changed: the Metal shader cache is dropped on the first run (hitches in the first race).
+- Not done: night, mirror, reflection cubes, water, D3D11/D3D12 (inactive there; Windows not compiled).
+- To check, in order: (1) metal log free of shader errors and all cars drawn; (2) the log's "car self shadows: N car draws
+  read their car's map (d m from its place), M found none" - none matched means the view reconstruction and the maps'
+  frame differ; (3) XBE_CAR_SELF_DEBUG=1, the shadow alone: stable shapes under mirrors, spoiler, arches, no speckle
+  (PGR2_CAR_SELF_BIAS="slope offset", PGR2_CAR_SELF_TUNE="normal light radius"); (4) ground shadows as before;
+  (5) PGR2_CAR_SELF_SHADOWS=0/1 compared by eye in chase, bumper and dash views; (6) GPU time; (7) scripts/smoke.sh.
 
 ### 2026-11-24 - HUD and small passes on the full-size MSAA target: fewer encoders (SDK)
 
