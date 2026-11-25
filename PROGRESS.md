@@ -77,7 +77,12 @@ of the main view in the pixel shader.
   dropped on the first run.
 - Not run: the bumper and dash views (no demo uses them), night, split screen, scripts/smoke.sh (needed before main).
   Not done: night, mirror, reflection cubes, water, D3D11/D3D12 (inactive there; Windows not compiled).
-- Next: the user plays a sunny race from the chase, bumper and dash views; PGR2_CAR_SELF_SHADOWS=0/1 compares.
+- Played by the user (2026-11-24): "the shadows look great". Which views were looked at was not said.
+- Fixed from that run's log: the slots kept the size they were first made at, but the game's map is 512 in some races (the
+  demos) and 1024 in others (that run). Each slot's headers are now remade when the size changes, and the renderer sizes
+  those targets by width (g_fixed_pixels2, 2048). The shader's offsets stay in map texels, so at 1024 they span half the
+  distance: the look the user judged. A change of size within one run has not been exercised; after the fix the first demo
+  (512) looks as before.
 
 ### 2026-11-24 - HUD and small passes on the full-size MSAA target: fewer encoders (SDK)
 

@@ -71,6 +71,9 @@ constexpr uint32_t kArena = 0x75000000, kArenaBytes = 0x03000000;  // past plana
 // at render scale 3.33)
 constexpr uint32_t kSlotPixels = 2048;
 constexpr uint32_t kSlots = 8;      // a race's cars
+// the renderer takes any depth target as 4 bytes a pixel and reads that much of it: a slot's room for the largest map
+constexpr uint32_t kLargestMap = 1024, kSlotBytes = 0x1000 + kLargestMap * kLargestMap * 4;
+static_assert(kSlots * uint64_t(kSlotBytes) <= kArenaBytes);
 constexpr uint32_t kEntries = 9;    // the slots and the followed car in the game's own surface
 constexpr uint32_t kSets = 32;      // published sets: more than the render thread is ever behind
 constexpr uint32_t kTagShift = 8, kTagMask = 0x3Fu << kTagShift;  // gpu::State::pass_tag: the set's number from 1
@@ -95,10 +98,10 @@ const Set* g_published = nullptr;  // the title thread's: the set last published
 uint32_t g_next = 0, g_upload = 0;
 
 struct Slot {
-    uint32_t surface = 0, colour = 0, texture = 0, data = 0;
+    uint32_t surface = 0, colour = 0, texture = 0, data = 0, size = 0;  // size: the map's, as the headers were made
 };
 Slot g_slots[kSlots];
-uint32_t g_slots_used = 0, g_map_size = 0, g_slot_bytes = 0;
+uint32_t g_slots_used = 0;
 bool g_slots_failed = false;
 
 float F(uint32_t va) {
@@ -130,34 +133,34 @@ bool SelfShadowActive() {
 
 namespace {
 
+// the slot's headers for the size the game's map is now (512 in some races, 1024 in others, within one run), its memory
+// room for the largest
 bool EnsureSlot(X86Context& ctx, uint32_t i) {
     Slot& t = g_slots[i];
-    if (t.surface) return true;
-    if (g_slots_failed) return false;
-    if (!g_map_size) {
-        g_map_size = R32(kMapSize);
-        if (!g_map_size || g_map_size > 2048) return false;
-        // the renderer takes any depth target as 4 bytes a pixel and reads that much of it: room for it
-        g_slot_bytes = (0x1000 + g_map_size * g_map_size * 4 + 0xFFF) & ~0xFFFu;
-        const float scale = std::clamp(float(kSlotPixels) / float(g_map_size), 1.0f, 4.0f);
-        gpu::g_fixed_scale2 = scale;
+    const uint32_t size = R32(kMapSize);
+    if (!size || size > kLargestMap || g_slots_failed) return false;
+    if (t.surface && t.size == size) return true;
+    if (uint64_t(i + 1) * kSlotBytes > kArenaBytes) return false;
+    const uint32_t at = kArena + i * kSlotBytes;
+    if (!t.surface) {
+        // the renderer takes a depth target at these addresses as kSlotPixels wide, whatever its guest size
+        gpu::g_fixed_pixels2 = kSlotPixels;
         gpu::g_fixed_scale2_lo = kArena;
         gpu::g_fixed_scale2_hi = kArena + kArenaBytes;
-        LOGR("car self shadows: maps of %ux%u, drawn at %.1f", g_map_size, g_map_size, scale);
+        if (!mem::Commit(at, kSlotBytes)) {
+            g_slots_failed = true;
+            LOGR("car self shadows: no room for a map at %08X", at);
+            return false;
+        }
     }
-    if (uint64_t(i + 1) * g_slot_bytes > kArenaBytes) return false;
-    const uint32_t at = kArena + i * g_slot_bytes, s = g_map_size;
-    if (!mem::Commit(at, g_slot_bytes)) {
-        g_slots_failed = true;
-        LOGR("car self shadows: no room for a map at %08X", at);
-        return false;
-    }
-    t.surface = at, t.colour = at + 0x40, t.texture = at + 0x80, t.data = at + 0x1000;
-    std::memset(&kernel::G<uint8_t>(t.data), 0xFF, s * s * 2);  // the far plane: a lost target casts nothing
-    kernel::CallGuest(ctx, kSetSurfaceHeader, {s, s, kFormatDepth, t.surface, t.data, s * 2});
+    static uint32_t told = 0;
+    if (told != size) told = size, LOGR("car self shadows: maps of %ux%u, drawn %u across", size, size, kSlotPixels);
+    t.surface = at, t.colour = at + 0x40, t.texture = at + 0x80, t.data = at + 0x1000, t.size = size;
+    std::memset(&kernel::G<uint8_t>(t.data), 0xFF, size * size * 2);  // the far plane: a lost target casts nothing
+    kernel::CallGuest(ctx, kSetSurfaceHeader, {size, size, kFormatDepth, t.surface, t.data, size * 2});
     // the colour surface on the depth's memory: the map writes no colour (night_shadows.cpp PrepareSlot)
-    kernel::CallGuest(ctx, kSetSurfaceHeader, {s, s, kFormatColour, t.colour, t.data, 0});
-    kernel::CallGuest(ctx, kSetTextureHeader, {s, s, 1, 0, kFormatDepth, 0, t.texture, t.data, s * 2});
+    kernel::CallGuest(ctx, kSetSurfaceHeader, {size, size, kFormatColour, t.colour, t.data, 0});
+    kernel::CallGuest(ctx, kSetTextureHeader, {size, size, 1, 0, kFormatDepth, 0, t.texture, t.data, size * 2});
     return true;
 }
 
