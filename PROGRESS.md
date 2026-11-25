@@ -44,6 +44,20 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 
 ## Log
 
+### 2026-11-24 - night car self-shadows: how the cars are lit at night (no code yet; branch car-self-shadow)
+
+From the user's night in-car recording (bumper view, other cars), values logged at the draws (temporary logging, removed).
+- Body paint at night has its own vertex program (B10017D1, modes 8401): no single light. c[154]-c[157] form a quadratic in
+  the normal (brightness), c[158]-c[160] linear terms (colour), times the paint: a spherical harmonic light sample a car.
+  195 samples: a face looking up 0.31 to 0.99 (p10 to p90), down 0.08 to 0.35; brightest less dimmest side, median 0.54
+  (relative figures: c[97]'s scale was not read). It changes through the race; that it carries the street lamps' light is
+  likely but not shown.
+- Glass at night: a fixed dim moonlight, c[128] the night's one direction, c[152] about (0.04, 0.04, 0.13).
+- For the shadow: the night paint program is not recognised by car_reflections.cpp ReadProgram ("no world rows"), and its
+  c[110]-c[112] translations read 0. Nothing calls 0x1892E0 at night, so the maps need their own call before the cars are
+  drawn. The street lamps' own maps come after the cars' paint (0x32D10 follows the ground mesh pass).
+- Open: which direction a night self-shadow comes from (a street lamp, the sample's brightest side, or from above).
+
 ### 2026-11-24 - cars shadow themselves in the sun, by day, Metal (branch car-self-shadow, SDK car-self-shadow)
 
 Option B of the car self-shadow plan. Each car's sun map is drawn before the cars, kept in a slot, and read by each car draw
