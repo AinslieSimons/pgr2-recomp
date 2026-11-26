@@ -13,6 +13,7 @@ void InstallSunShadows() {}
 }  // namespace pgr2
 #else
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -71,7 +72,7 @@ bool OpaqueCity(const gpu::State& s) {
 struct {
     uint32_t scene = 0;
     bool have = false;
-    double inverse[16] = {};
+    draw_world::City city;
     float rows[16] = {};
     uint8_t view[64] = {};
     std::unordered_set<uint64_t> seen;  // the city's meshes read
@@ -83,6 +84,13 @@ struct {
     };
     std::unordered_map<uint64_t, std::vector<Prop>> props;  // by mesh and the kCell cube its place is in
     std::unordered_set<uint64_t> patches;  // the prop triangles held (kPatch)
+    // by mesh, since the scene began, for the report: what fills the layer
+    struct Model {
+        uint64_t program = 0;
+        uint32_t places = 0, kept = 0, drawn = 0, count = 0, modes = 0;
+        std::vector<std::array<float, 3>> at;  // the first places
+    };
+    std::unordered_map<uint32_t, Model> models;
     // since the last report
     uint32_t repeats = 0, added = 0, unplaced = 0, forgotten = 0;
     double report = 0, swept = 0;
@@ -126,19 +134,33 @@ void Tidy(double now) {
         LOGR("sun shadows: props since the last report: %u started casting, %u forgotten unsettled, %u draws whose place was not read, %u repeated triangles left out",
              g.added, g.forgotten, g.unplaced, g.repeats);
         g.added = g.forgotten = g.unplaced = g.repeats = 0;
+        std::vector<std::pair<uint32_t, const std::remove_reference_t<decltype(g)>::Model*>> top;
+        uint64_t all = 0;
+        for (const auto& [mesh, model] : g.models) top.emplace_back(model.kept, &model), all += model.kept;
+        std::sort(top.begin(), top.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        LOGR("sun shadows: %zu prop meshes hold %llu triangles; the most:", g.models.size(), (unsigned long long)all);
+        for (size_t i = 0; i < top.size() && i < 6; i++) {
+            const auto& m = *top[i].second;
+            // how far each of the first places lies from its nearest other
+            std::vector<float> gaps;
+            for (size_t a = 0; a < m.at.size(); a++) {
+                float best = 1e30f;
+                for (size_t b = 0; b < m.at.size(); b++)
+                    if (a != b) {
+                        float d2 = 0;
+                        for (int r = 0; r < 3; r++) d2 += (m.at[a][r] - m.at[b][r]) * (m.at[a][r] - m.at[b][r]);
+                        best = std::min(best, d2);
+                    }
+                if (m.at.size() > 1) gaps.push_back(std::sqrt(best));
+            }
+            std::sort(gaps.begin(), gaps.end());
+            LOGR("sun shadows:   program %016llX, %u vertices, modes %05X: %u places, %u triangles kept of %u drawn, nearest other place median %.2f m",
+                 (unsigned long long)m.program, m.count, m.modes, m.places, m.kept, m.drawn, gaps.empty() ? 0.0f : gaps[gaps.size() / 2]);
+        }
     }
 }
 
-// the inverse of the matrix whose rows are the city's c114, c115, c117 (a place to the program's x, y and w) and 0 0 0 1:
-// its last column is the viewer's place, where all three are 0
-bool LensInverse(const gpu::State& s, double back[16]) {
-    double rows[16] = {};
-    const int from[3] = {0, 1, 3};
-    for (int r = 0; r < 3; r++)
-        for (int c = 0; c < 4; c++) rows[r * 4 + c] = s.vsc[draw_world::kViewProjection + size_t(from[r])][size_t(c)];
-    rows[15] = 1;
-    return draw_world::Invert(rows, back);
-}
+using draw_world::LensInverse;
 
 void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count, const uint8_t* indices) {
     const uint32_t camera = R32(kCamera);
@@ -151,20 +173,18 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
     const uint8_t* view = &kernel::G<uint8_t>(camera + kCamView);
     if (city) {
         const uint32_t scene = R32(kCity) + 1;
-        if (scene != g.scene) g.scene = scene, g.seen.clear(), g.props.clear(), g.patches.clear();
+        if (scene != g.scene) g.scene = scene, g.seen.clear(), g.props.clear(), g.patches.clear(), g.models.clear();
         gpu::sun::SetScene(scene);
         float rows[16];
         for (int r = 0; r < 4; r++) std::memcpy(rows + r * 4, s.vsc[draw_world::kViewProjection + size_t(r)].data(), 16);
         if (!g.have || std::memcmp(rows, g.rows, sizeof rows)) {
-            double m[16];
-            for (int i = 0; i < 16; i++) m[i] = rows[i];
-            g.have = draw_world::Invert(m, g.inverse);
+            g.have = g.city.Set(s);
             std::memcpy(g.rows, rows, sizeof rows);
             float travel[3], eye[3];
             std::memcpy(travel, &kernel::G<uint8_t>(kSunDirection), 12);
             // not c126, the eye of the programs that reflect: others leave in it whatever the last user wrote
-            double lens[16];
-            if (LensInverse(s, lens)) {
+            if (g.have) {
+                const double* lens = g.city.back;
                 // ahead of the viewer, further the longer the lens: a replay's cameras watch from far off
                 auto length = [&](int row) { return std::sqrt(rows[row * 4] * rows[row * 4] + rows[row * 4 + 1] * rows[row * 4 + 1] + rows[row * 4 + 2] * rows[row * 4 + 2]); };
                 const float w = length(3), zoom = w > 0 ? length(0) / w : 1.0f;
@@ -184,7 +204,7 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
     }
     if (prim < 5 || !g.scene) return;
     float world[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-    if (!city && !draw_world::ObjectWorld(s, g.inverse, world)) {
+    if (!city && !draw_world::ObjectWorld(s, g.city, world)) {
         g.unplaced++;
         return;
     }
@@ -197,6 +217,7 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
     mesh.indices = indices ? uint32_t(indices - kernel::g_base) : 0;
     mesh.count = count, mesh.base = s.base_vertex, mesh.prim = prim, mesh.start = indices ? 0 : start, mesh.vs = s.vs_handle;
     const uint32_t key = uint32_t(gpu::Hash(&mesh, sizeof mesh));
+    std::remove_reference_t<decltype(g)>::Model* model = nullptr;
     if (city) {
         if (!g.seen.insert(key).second) return;  // in the world already: once
     } else {
@@ -205,6 +226,10 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
         const float at[3] = {world[3], world[7], world[11]};
         if (!Settled(key, at, now)) return;
         g.added++;
+        model = &g.models[key];
+        model->program = s.vs ? s.vs->hash : 0, model->count = count, model->modes = s.rs[gpu::kRsPsTextureModes];
+        model->places++;
+        if (model->at.size() < 128) model->at.push_back({at[0], at[1], at[2]});
     }
 
     static std::vector<float> xyz, out;
@@ -221,6 +246,7 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
         const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
         if (!(len > 1e-6f) || (city && std::fabs(n[1]) > kSteep * len)) continue;  // strip joins, and the ground
         if (!city) {
+            if (model) model->drawn++;
             float longest = 0;
             for (int k = 0; k < 3; k++) {
                 float d2 = 0;
@@ -240,6 +266,7 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
                 continue;
             }
         }
+        if (model) model->kept++;
         out.insert(out.end(), v, v + 9);
     }
     if (!out.empty()) gpu::sun::AddCasters(g.scene, city ? gpu::sun::kHeld : gpu::sun::kNew, out.data(), out.size());
@@ -271,6 +298,11 @@ void SunShadowDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
             for (int i = 0; i < 4; i++) v += back[r * 4 + i] * unscale[i * 4 + c];
             adjust.sun_from[r * 4 + c] = float(v);
         }
+    float lens[16];
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++) lens[r * 4 + c] = s.vsc[draw_world::kViewProjection + size_t(r == 2 ? 3 : r)][size_t(c)];
+    lens[12] = k[0], lens[13] = k[1], lens[14] = o[0], lens[15] = o[1];
+    gpu::sun::SetLens(lens);
     adjust.sun_receive = true;
 }
 

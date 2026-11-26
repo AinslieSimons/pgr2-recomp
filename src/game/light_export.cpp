@@ -52,7 +52,7 @@ std::map<std::tuple<uint32_t, uint32_t, uint32_t>, File> g_files;
 // frame's, the camera moved) makes it stale
 struct {
     bool have = false;
-    double inverse[16] = {};
+    draw_world::City camera;
     float rows[16] = {};
     uint8_t view[64] = {};
 } g_city;
@@ -108,9 +108,7 @@ void Census(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count, 
         float rows[16];
         for (int r = 0; r < 4; r++) std::memcpy(rows + r * 4, s.vsc[kViewProjection + size_t(r)].data(), 16);
         if (!g_city.have || std::memcmp(rows, g_city.rows, sizeof rows)) {
-            double m[16];
-            for (int i = 0; i < 16; i++) m[i] = rows[i];
-            g_city.have = draw_world::Invert(m, g_city.inverse);
+            g_city.have = g_city.camera.Set(s);
             std::memcpy(g_city.rows, rows, sizeof rows);
         }
         std::memcpy(g_city.view, view, 64);
@@ -120,7 +118,7 @@ void Census(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count, 
     bool known = city;
     if (!city && programmable && g_city.have && !std::memcmp(g_city.view, view, 64)) {
         float m[12];
-        if (draw_world::ObjectWorld(s, g_city.inverse, m)) std::memcpy(world, m, sizeof m), known = true;
+        if (draw_world::ObjectWorld(s, g_city.camera, m)) std::memcpy(world, m, sizeof m), known = true;
     }
 
     const bool input = s.input_active;

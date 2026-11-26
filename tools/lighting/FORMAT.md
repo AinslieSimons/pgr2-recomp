@@ -50,7 +50,7 @@ Degenerate triangles (strip joins) are kept; drop them when reading.
 | 8 | kBlend | blending on |
 | 16 | kZWrite | depth writes on |
 | 32 | kColour | colours follow the positions |
-| 64 | kWorld | M is known: the identity for city draws, else inverse(city view-projection) x the draw's c114..c117, which came out affine. Without it M is the identity and the positions' space is unknown |
+| 64 | kWorld | M is known: the identity for city draws, else the city's camera undone from the draw's c114, c115 and c117 (not the 4 x 4 inverse with c116, which is ill-conditioned; exports made before 2026-11-26 used it, so their placed objects can be metres out), kept where c116 then follows. Without it M is the identity and the positions' space is unknown |
 | 128 | kCar | the texture modes of a car draw (0x8401, 0x8421, 0x8021, 0x0421) |
 
 Notes for readers: a mesh with many records at different transforms is moving or instanced (the writer stops after 32
