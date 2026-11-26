@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - shader-hash-audit merged into main
+- The user asked. Fast-forward 5907830 -> 544b7f3 (the four commits below); the SDK is unchanged (22176aa). Not pushed.
+- On the merged build, the five demos muted (`demos`): played to the recording's end, no trap, crash or fatal line in the
+  log, the baked AO's city programs logged; four of the ten screenshots looked at, nothing broken seen. No before/after
+  pixel comparison. They have no cones. scripts/smoke.sh cannot run on macOS.
+- Next: branch global-lighting changes the same code (baked_ao.cpp's hash match, and the notes), so expect conflicts there.
+
 ## 2026-11-26 - cone shadows follow the road's height (branch shader-hash-audit)
 - The user saw short shadows with straight ends pointing back toward the chase camera. Not the headlights: the log gave
   them as street lamps ahead, 3.4 to 4 m long. AddBand drew each shadow level, at the cone's ground height. On the start
