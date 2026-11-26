@@ -37,7 +37,7 @@ Little-endian throughout.
 | 48 | f32[12] | object to world, 3 rows of 4: `world = M * (x, y, z, 1)` |
 | 4 | u32 | triangles T (0 for points and for draws whose vertices could not be read) |
 | 36 T | f32[9T] | positions as the draw gives them (apply M) |
-| 3x4 T | f32[3x3T]| only with `kColour`: v3's first three components at each vertex, 0 to 1 for a D3DCOLOR (r, g, b as converted; **check the channel order**) |
+| 3x4 T | f32[3x3T]| only with `kColour`: v3's first three components at each vertex, 0 to 1, in r, g, b order for a D3DCOLOR |
 
 Degenerate triangles (strip joins) are kept; drop them when reading.
 
