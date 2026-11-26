@@ -18,14 +18,24 @@ namespace {
 constexpr uint32_t kCamera = 0x3CD804;  // the camera being drawn (src/game/draw_filter.cpp)
 constexpr uint32_t kCity = 0x38317C;    // the race's city index
 
+}  // namespace
+
+// The city's vertex programs, by their microcode's hash. Their handles are guest addresses and move with the game's memory
+// layout: the list was of handles (B1001B61 and its kin) until they had all moved down by 0x400 and no draw matched
+// (found 2026-11-25). Hashes read from the draws at the moved handles
+bool CityProgram(uint64_t hash) {
+    switch (hash) {
+        case 0x6FD9949A24871A4Full: case 0x688BF2603729FA17ull: case 0x25D3D2ECF2193F11ull: case 0x543F1DFCC87392EBull:
+        case 0xC7FBE3CE58CE965Dull: case 0xB5669124108C79C5ull: case 0x2FFD55A9156D76D5ull: case 0x112F681A61FC4B5Full: return true;
+        default: return false;
+    }
+}
+
+namespace {
 // the city's blocks: drawn by these vertex programs with their vertices in world coordinates and never changed (a census
 // of the five demos' draws, 2026-11-09). Water (modes 0x64621) and blended draws left out
 bool CityDraw(const gpu::State& s) {
-    switch (s.vs_handle) {
-        case 0xB1001B61: case 0xB1001B71: case 0xB1001BB1: case 0xB1001BE1: case 0xB1001B31:
-        case 0xB1001C61: case 0xB1001CB1: case 0xB1001CE1: case 0xB1001CC1: break;
-        default: return false;
-    }
+    if (!(s.vs_handle & 1) || !s.vs || !CityProgram(s.vs->hash)) return false;
     if (s.rs[gpu::kRsPsTextureModes] == 0x64621 || s.simple[gpu::kMBlendEnable >> 2] || !kernel::R32(kCamera)) return false;
     if (s.vs) {
         static std::unordered_set<uint32_t> told;
