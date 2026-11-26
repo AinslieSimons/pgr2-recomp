@@ -2,6 +2,29 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - shader handle checks audited: cones and baked AO matched by microcode hash (branch shader-hash-audit)
+- Vertex shader handles are guest addresses; the programs now sit 0x400 below the ones written down (branch
+  global-lighting found it). main had two literal program handle checks, both stale, both now by gpu::VertexShader::hash:
+  - cones.cpp ConeLightsDraw (B1001AF1). The cone models draw with B10016F1, hash 3D0F215F5DF78DF5. Night cone challenge
+    before: 0 of 1360801 draws carrying the lights' mark taken (both cone programs below; the last count logged). After:
+    every marked draw of this program taken (539801 at the last count). Same scripted input: cones visibly lit after.
+  - baked_ao.cpp CityDraw (nine handles): global-lighting's hunk (91cba06), unchanged. Demos before: no old handle drawn,
+    the programs at 0x400 lower with its eight hashes, no "baked ao: city program" line. After: eight of the nine
+    programs logged. B1001861 not: it and B1001781 (same microcode, so now eligible too) were blended when first logged,
+    and blended draws are left out; whether all their draws are was not checked.
+- The other handle tests are not stale (read in the code): draw_filter.cpp's 0x42 and (handle & 0xE) == 4 are FVF codes,
+  not addresses (those two not logged); its other uses only log. car_self_shadow.cpp has no program IDs: it takes car
+  draws by CarLensDraw (texture modes and the program's world rows, cached by hash). Five day demos: 1498929 car draws
+  read their map, 308 found none (308 before too); night cone challenge: maps published and read.
+- Seen, not changed: each cone is four draws, two of them with a second program (B10016D1, hash CC5ECCF3C367DACB, same
+  vertex buffer and texture). It reads c31, c33 and c34 too, and draws other things in the demos. The old check named one
+  program, so these parts get the dim night ambient without the per-lamp lights. Which parts they are, and whether they
+  should take the lights, not checked.
+- Test scene: Single Player > Arcade Racing > Cone Challenge 2 (Yokohama), by scripted pad input on a copy of the replay
+  snapshot, PGR2_NIGHT=1 for night (forced: the unlocked cone events are day or rain). Logs, pad and screenshots in this
+  worktree's .local/audit/ (not committed). Night street lamps and headlights only seen from the start straight.
+- scripts/smoke.sh not run (it cannot run on macOS). Windows not built. SDK unchanged (22176aa).
+
 ## 2026-11-25 - car self shadows merged into main (Metal)
 - The user played day and night, was happy, kept the new slot limits and asked for the merge. Fast-forward of main and of
   the SDK's main; nothing pushed. Day demos on the final build: the first 3.5 minutes of one run, no traps, the match
