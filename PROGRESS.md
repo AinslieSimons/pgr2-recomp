@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - global lighting: the tree shade is a layer drawn over the road (branch global-lighting; not in main)
+- **The entry below is wrong about read 6942:** at full size the dappled patches are in the vertex colour view too. The
+  debug views leave blended draws alone, so the patches lay over every view alike.
+- With every blended depth-tested 3D draw left out, the patches and the car shadows go. With only the city programs'
+  blended draws left out, the patches go and the car shadows stay. With only program C7FBE3CE58CE965D's left out, the
+  same. The frame has two kinds of those: blend ZERO / SRC_COLOR (a multiply; texture 128x256) and SRC_ALPHA /
+  INV_SRC_ALPHA (256x256), both with z write off. **Inferred: the multiply is the shade;** the two were not hidden apart.
+  The same program also draws opaque city, so the program alone does not name the layer.
+- So at this spot the game's tree shade is its own city geometry: a layer the sun shadows can keep (and leave trees out
+  of their casters, else the road darkens twice) or replace. One spot, one city, day: other places not checked.
+- The lighting export has these draws (kBlend city records; blend factors are not recorded). The analysis tool traces
+  them as their own "blend" class and takes no receivers from them: its vertex colour verdicts do not see this shade. A
+  geometry store must not take them as casters.
+- New: ao::g_view 3 to 6 a texture stage alone, 7 the vertex alpha, 8 blended 3D draws left out (lighting tune
+  "hide_program = hash" narrows 8 to those programs). XBE_AO_PS_LOG=1 logs the city draws' pixel recipes while a view
+  is on. Seen working: 3, 8 and hide_program. 4 to 7 were not run. Windows not built.
+Next: the geometry store and first sun shadow maps, with the game's shade layer kept and trees not casting.
+
 ## 2026-11-26 - global lighting, Phase 0 and debug tools (branch global-lighting, SDK global-lighting; not in main)
 Plan: .local/research/global-lighting.md in the main checkout (cached sun shadow maps drawn from a geometry store).
 - Fixed: baked AO did nothing. Its city list was vertex shader handles, which are guest addresses; all nine (and the car
@@ -87,6 +105,7 @@ road shade is, before the sun shadows' blend rule is fixed.
   achievements.toml); all 64 live (2026-10-21); the pop-up confirmed on Windows
 - System link: works headless (scripts/linktest.sh); Windows to try
 - CPU renderer: near-camera band fixed (2026-10-20)
+- Global lighting (macOS Metal, branch global-lighting, not in main): Phase 0 and in-game debug tools; sun shadows not started
 - Checks: scripts/smoke.sh before main; scripts/linktest.sh, savetest.sh, soak.sh
 - Docs: FINDINGS.md (what is established, by topic), WINDOWS.md (testing)
 - Releases: PAL and NTSC (same code, one package; NTSC smoke OK from its disc image); 1.6.0 (2026-11-03) installs a prebuilt package

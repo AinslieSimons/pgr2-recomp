@@ -175,6 +175,10 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   address and moves with the memory layout: all of those listed in these notes before 2026-11-26 may be 0x400 higher than
   in a current run (the nine city programs and the car programs were). Match programs by microcode hash
   (gpu::VertexShader::hash; src/game/baked_ao.cpp CityProgram).
+- **[PGR2] Tree shade on the road is a layer of its own** (2026-11-26, seen at one day spot of the demos). The dappled
+  patches under trees are blended city draws over the opaque road and grass (program C7FBE3CE58CE965D, z write off),
+  not the road's vertex colour: leaving them out removes the shade and keeps the car shadows. Of that program's two
+  blended kinds in the frame, the multiply (blend ZERO / SRC_COLOR) is inferred to be the shade.
 - **[PGR2] Street light car shadows** (2026-11-16). At night only (0x17FE7E) the race view runs 0x32D10: for each car in view
   the road plane under it (three points of the car, a cross product), the lights within 50 m from the grid 0x2D9808 (records
   0x54 bytes in [0x2D97FC], count [0x2D9800]; type +0x50 & 0x1F 2 or 3, place +0x38, radius +0x28, inner +0x2C, colour +0x24;
