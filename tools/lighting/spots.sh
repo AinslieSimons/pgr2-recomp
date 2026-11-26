@@ -3,6 +3,13 @@
 # side by side. Needs the demos recording (.local/replay/demos.pad and its start snapshot; MACOS.md, "Repeatable test
 # runs"). The game opens a window and plays muted up to the last spot.
 #   tools/lighting/spots.sh NAME [tune-file or -] [ENV=value ..]    run a setup
+#   tools/lighting/spots.sh --sweep NAME=tune-file .. [-- ENV=value ..]
+#                                                                   several setups in one run: at each spot the tune file
+#                                                                   changes by itself ("@read" lines), a shot for each,
+#                                                                   8 reads apart (about a quarter of a second, so what
+#                                                                   moves has moved a little). Between spots the first
+#                                                                   setup runs: give it what has to gather as the race
+#                                                                   goes by (AO's bake, the sun casters)
 #   tools/lighting/spots.sh --page                                  make the comparison page again
 # SPOTS="read read .." picks other frames (rising). Everything it writes stays in .local/lighting/spots (game pictures).
 set -e
@@ -30,15 +37,61 @@ print(os.path.join(out, "index.html"))
 PY
 }
 if [ "${1:-}" = --page ]; then page; exit; fi
+# the demos recording cut a second past read $1, so the run ends there
+cut_pad() {
+    awk -v end=$(($1 + 60)) '/^#/ || $1 <= end' "$here/.local/replay/demos.pad" > "$here/.local/replay/spots.pad"
+    echo "$(($1 + 60)) $(grep -v '^#' "$here/.local/replay/spots.pad" | tail -1 | cut -d' ' -f2-)" >> "$here/.local/replay/spots.pad"
+}
+if [ "${1:-}" = --sweep ]; then
+    shift
+    names=() files=()
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do
+        names+=("${1%%=*}") files+=("${1#*=}")
+        [ -f "${1#*=}" ] || { echo "no tune file ${1#*=}"; exit 1; }
+        shift
+    done
+    [ "${1:-}" = -- ] && shift
+    [ ${#names[@]} -gt 0 ] || { echo "--sweep wants NAME=tune-file .."; exit 1; }
+    pgrep -x PGR2 >/dev/null && { echo "a game is already running"; exit 1; }
+    mkdir -p "$out"
+    tune=$out/sweep.tune
+    sed 's/#.*//' "${files[0]}" | grep '=' > "$tune"
+    shots="" last=0
+    for spot in $spots; do
+        for i in "${!names[@]}"; do
+            at=$((spot + 8 * i))
+            # every setting a setup leaves out is the same for all of them
+            printf '@%s %s\n' $at reset $at "view = 0" $at "baked_ao = 60" $at "sun = 0" >> "$tune"
+            sed 's/#.*//' "${files[$i]}" | grep '=' | sed "s/^/@$at /" >> "$tune"
+            shots="$shots $((at + 6))"
+            last=$((at + 6))
+        done
+        echo "@$((spot + 8 * ${#names[@]})) reset" >> "$tune"
+    done
+    cut_pad $last
+    SHOTS="$shots" "$here/scripts/replay-test.sh" play spots XBE_MUTE=1 "PGR2_LIGHT_TUNE=$tune" "$@"
+    for i in "${!names[@]}"; do
+        mkdir -p "$out/${names[$i]}"
+        rm -f "$out/${names[$i]}"/spot_*.png
+        cp "$here/.local/replay/out/pgr2.log" "${files[$i]}" "$out/${names[$i]}/"
+    done
+    n=0
+    for spot in $spots; do
+        for i in "${!names[@]}"; do
+            n=$((n + 1))
+            shot=$here/.local/replay/out/shot_$(printf %02d $n).png
+            [ -f "$shot" ] && cp "$shot" "$out/${names[$i]}/spot_$spot.png" || echo "no screenshot $n (${names[$i]} at $spot)"
+        done
+    done
+    page
+    exit
+fi
 name=${1:?a name for this setup}
 tune=${2:--}
 shift
 [ $# -gt 0 ] && shift
 pgrep -x PGR2 >/dev/null && { echo "a game is already running"; exit 1; }
-last=${spots##* }
-# the demos recording cut a second past the last spot, so the run ends there
-awk -v end=$((last + 60)) '/^#/ || $1 <= end' "$here/.local/replay/demos.pad" > "$here/.local/replay/spots.pad"
-echo "$((last + 60)) $(grep -v '^#' "$here/.local/replay/spots.pad" | tail -1 | cut -d' ' -f2-)" >> "$here/.local/replay/spots.pad"
+cut_pad ${spots##* }
 env_tune=()
 if [ "$tune" != - ]; then
     env_tune=("PGR2_LIGHT_TUNE=$(cd "$(dirname "$tune")" && pwd)/$(basename "$tune")")

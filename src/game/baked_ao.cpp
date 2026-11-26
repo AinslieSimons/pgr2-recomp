@@ -6,7 +6,10 @@
 #include <mutex>
 #include <unordered_set>
 
+#include <cmath>
+
 #include "core/log.h"
+#include "draw_world.h"
 #include "gpu/shaders.h"
 #include "gpu/state.h"
 #include "kernel/kernel.h"
@@ -46,6 +49,55 @@ bool CityDraw(const gpu::State& s) {
 }
 }  // namespace
 
+namespace {
+
+// gpu::ao::g_facing for the city: its draws are one sided (D3DRS_CULLMODE), and which way their front winds on screen,
+// with the handedness of the camera, says which way it faces in the world
+int CityFacing(const gpu::State& s, float viewer[3]) {
+    double back[16];
+    if (!draw_world::LensInverse(s, back)) return 0;
+    for (int i = 0; i < 3; i++) viewer[i] = float(back[i * 4 + 3]);
+    const uint32_t cull = s.rs[gpu::kRsCullMode];  // D3DCULL: 0 none, 0x900 clockwise culled, 0x901 counter clockwise
+    if (cull != 0x900 && cull != 0x901) return 0;
+    // a test triangle ten units ahead, its cross(b - a, c - a) pointing away from the viewer, and how it winds on screen
+    const auto& w_row = s.vsc[draw_world::kViewProjection + 3];
+    const auto& x_row = s.vsc[draw_world::kViewProjection];
+    double ahead[3] = {w_row[0], w_row[1], w_row[2]}, right[3] = {x_row[0], x_row[1], x_row[2]};
+    auto unit = [](double* v) {
+        const double n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (!(n > 0)) return false;
+        v[0] /= n, v[1] /= n, v[2] /= n;
+        return true;
+    };
+    if (!unit(ahead)) return 0;
+    const double along = right[0] * ahead[0] + right[1] * ahead[1] + right[2] * ahead[2];
+    for (int i = 0; i < 3; i++) right[i] -= along * ahead[i];
+    if (!unit(right)) return 0;
+    const double up[3] = {ahead[1] * right[2] - ahead[2] * right[1], ahead[2] * right[0] - ahead[0] * right[2],
+                          ahead[0] * right[1] - ahead[1] * right[0]};  // cross(right, up) = ahead
+    const auto &k = s.vsc[58], &o = s.vsc[59];
+    double at[3][2];
+    for (int corner = 0; corner < 3; corner++) {
+        double p[3], h[3] = {};
+        for (int i = 0; i < 3; i++) p[i] = viewer[i] + 10 * ahead[i] + (corner == 1 ? right[i] : corner == 2 ? up[i] : 0.0);
+        const int rows[3] = {0, 1, 3};
+        for (int r = 0; r < 3; r++) {
+            const auto& c = s.vsc[draw_world::kViewProjection + size_t(rows[r])];
+            h[r] = c[0] * p[0] + c[1] * p[1] + c[2] * p[2] + c[3];
+        }
+        if (!(h[2] > 0)) return 0;
+        at[corner][0] = h[0] / h[2] * k[0] + o[0], at[corner][1] = h[1] / h[2] * k[1] + o[1];
+    }
+    // y down the screen: a positive area winds clockwise to the eye
+    const bool seen_clockwise = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1]) - (at[1][1] - at[0][1]) * (at[2][0] - at[0][0]) > 0;
+    // from the side cross() points to, that is the other way about
+    const bool cross_side_clockwise = !seen_clockwise;
+    const bool front_clockwise = cull == 0x901;
+    return cross_side_clockwise == front_clockwise ? 1 : -1;
+}
+
+}  // namespace
+
 void SetBakedAo(uint32_t percent) {
     baked_ao = std::min<uint32_t>(percent, 100);
     gpu::ao::g_strength.store(float(baked_ao) / 100.0f, std::memory_order_relaxed);
@@ -53,6 +105,7 @@ void SetBakedAo(uint32_t percent) {
 
 void InstallBakedAo() {
     gpu::ao::g_eligible = CityDraw;
+    gpu::ao::g_facing = CityFacing;
     SetBakedAo(baked_ao);
 }
 

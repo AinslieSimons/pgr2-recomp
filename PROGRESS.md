@@ -2,6 +2,26 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - baked AO's surfaces faced the wrong way; fixed (branch global-lighting; not in main)
+- **Since the AO was added (2026-11-09), every bake chose each triangle's side by the world's origin:** the worker's
+  copy of a mesh took its positions and left its viewer's place behind (zero). Walls facing away from the origin were
+  baked from inside.
+- The viewer it meant to use, c126 at the first draw, is no good either (see the figures below).
+- Now the title says which side is the outside (gpu::ao::g_facing; src/game/baked_ao.cpp CityFacing): the draw's
+  D3DRS_CULLMODE and the camera's handedness; the viewer (from the view-projection, not c126) where a draw is two sided.
+  The bake format is 5, so older caches are baked again (a first race does the work again).
+- Demo run, the log's check (near flat triangles turned upward, of the one sided ones): by the winding 80 to 84% at the
+  reports, toward c126 24 to 40%, toward the origin 9 to 26%. The rest of the 80s are taken to be undersides: not shown.
+- Same frames, old (XBE_AO_FACING=origin) against fixed, AO-only view, reads 3328 and 9804 (the AO-off shots of the two
+  runs differ by about 0.1 of 255): at 9804 black bands across the road and near-black buildings are gone, 18% of the
+  picture brighter by over 30 levels and 0.2% darker; at 3328 about 1% each way. The bend's frames differ between runs
+  (moving cars). In the normal picture at 100% the change is much smaller on the dark road. The user's Moscow cathedral
+  was not reproduced: theirs to check.
+- Test runs can now change the lighting by themselves: "@READ name = value" and "@READ reset" lines in the tune file
+  hold from that controller read; tools/lighting/spots.sh --sweep NAME=tune .. shoots several setups at each spot in
+  one run (8 reads apart). Seen working: nine shots at their reads with their views.
+Next: the cost of AO and the sun shadows; then AO on the input-bound props, and how the AO is blended.
+
 ## 2026-11-26 - global lighting: props were placed wrong; fixed (branch global-lighting; not in main)
 - **The cause behind the full layer and the missing bollard shadows: draw_world::ObjectWorld inverted the 4 x 4 of
   c114..c117.** c116 (depth) is nearly the w row scaled and shifted, so that inverse rests on a difference the float

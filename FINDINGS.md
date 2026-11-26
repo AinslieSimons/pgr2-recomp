@@ -179,6 +179,9 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   patches under trees are blended city draws over the opaque road and grass (program C7FBE3CE58CE965D, z write off),
   not the road's vertex colour: leaving them out removes the shade and keeps the car shadows. Of that program's two
   blended kinds in the frame, the multiply (blend ZERO / SRC_COLOR) is inferred to be the shade.
+- **[PC] The city programs' c126 is not a usable viewer's place at every draw** (2026-11-26): near flat AO triangles
+  turned toward it faced up only 24 to 40% of the time. Take the viewer from c114, c115, c117 (src/game/draw_world.h),
+  and a triangle's front from D3DRS_CULLMODE.
 - **[PC] Do not invert c114..c117 as a 4 x 4** (2026-11-26). The depth row c116 is nearly the w row (c117) scaled and
   shifted, so the inverse is ill-conditioned in the game's floats: places metres out, seen under a replay's long lens.
   Solve with c114, c115, c117 and 0 0 0 1 (src/game/draw_world.h).
