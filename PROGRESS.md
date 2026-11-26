@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - cost of the fixed AO and the sun shadows (branch global-lighting)
+Demo runs to read 9820 (XBE_PERF=1), one run each, M4 Pro, replays paced at 30 a second, about 8,685 race frames.
+AO bakes kept in XBE_AO_DIR after a warm-up run. Mean / 95th percentile, ms a frame:
+| setup | GPU | frame work (no display waits) |
+|---|---|---|
+| both off | 14.85 / 25.75 | 6.53 / 10.90 |
+| AO 60 | 15.42 / 25.92 | 6.64 / 11.10 |
+| AO 60 + sun 60 | 15.56 / 26.82 | 6.79 / 11.53 |
+- Both on: about +0.7 ms GPU and +0.3 ms work on average, +1.1 and +0.6 at the 95th percentile. 0.3% of frames over
+  1.2 times the target in each.
+- **The noise is as large as the AO-to-AO+sun step:** the warm-up run (both on, baking as it went) had a lower GPU mean
+  (14.38) than the run with both off. By city, AO+sun against AO ranges from -0.3 to +1.05 ms GPU. One run each: not a
+  firm figure for either effect alone.
+- The AO-only run still baked 85 million points in 3 batches during it; the AO+sun run baked none.
+- Memory, largest seen: GPU 895 MB off, 1231 MB both on; process 2401 and 2701 MB (the AO-only run, which baked, 1439
+  and 3653 MB).
+- Not measured: 60 frames a second races (16.7 ms budget), night, other GPUs.
+Next: AO on the input-bound props (the sun casters have their places right now), then how AO is blended.
+
 ## 2026-11-26 - baked AO's surfaces faced the wrong way; fixed (branch global-lighting; not in main)
 - **Since the AO was added (2026-11-09), every bake chose each triangle's side by the world's origin:** the worker's
   copy of a mesh took its positions and left its viewer's place behind (zero). Walls facing away from the origin were
