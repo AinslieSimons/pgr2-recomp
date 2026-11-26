@@ -2,6 +2,35 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - global lighting, Phase 0 and debug tools (branch global-lighting, SDK global-lighting; not in main)
+Plan: .local/research/global-lighting.md in the main checkout (cached sun shadow maps drawn from a geometry store).
+- Fixed: baked AO did nothing. Its city list was vertex shader handles, which are guest addresses; all nine (and the car
+  programs in logs) sat 0x400 lower, so no draw matched and nothing said so. What moved them is not traced. Matched by
+  microcode hash now; all nine match in a demo run. The main build's pgr2.toml has baked_ao = 0. **cones.cpp
+  (ConeLightsDraw, B1001AF1) still matches a handle: its several lights a cone are probably not applied** (not checked).
+  Other handle matches have not been audited.
+- Export (PGR2_LIGHT_EXPORT=folder, src/game/light_export.cpp, tools/lighting/FORMAT.md): the main view's draws once
+  each, world positions and v3, SetVertexShaderInput draws among them. Five day demos: no unread draws; placed objects
+  96-100% inside their city's bounds in the one city checked. 1.5 to 5.6 million triangles a city have no known
+  transform, mostly fixed function (FVF handles 0x142, 0x20142; not identified). Parts of cities seen by the demos only.
+- Live tuning (lighting_tune.txt beside the exe or PGR2_LIGHT_TUNE; view, baked_ao) and debug views on the city's draws:
+  1 the occlusion alone, 2 the vertex colour alone (XBE_AO_DEBUG sets the start). Test spots: tools/lighting/spots.sh
+  NAME [tune], reads 3322, 6942, 9798 of the demos, .local/lighting/spots/index.html.
+- Baked-shadow check (tools/lighting/analyse.py, self-test passes): city geometry holds directional shade in the vertex
+  colour (the large-building class "BAKED" in all five cities, but weakly: 0.12 to 0.39 in log colour, and the tool marks
+  verdicts provisional; in each city at least one sun fit is within 2 degrees of the game's sun, few are confident, and
+  in city 3 some are 40 degrees off). Alpha-tested casters: not baked or uncertain (traced as solid). Input-bound props:
+  mostly too few samples. The two shade-ratio estimates disagree everywhere: do not use them. Much of the ground's area
+  is on long triangles (median longest edge by area 47 to 92 m).
+- **Seen at read 6942: the road under the trees has dappled patches that look like tree shade in the normal picture and
+  none in the vertex colour view.** So shade is at least partly in the road's textures or texture layers, which the
+  export and the analysis do not see (inferred from one spot; whether the patches are shade or paint is not proved).
+  Vertex colour alone cannot say which casters are baked.
+- AO restored, three spots, 60% against off: mean brightness 0.7 to 1.9% lower (the frames do not match pixel for pixel).
+  GPU time not measured. Windows not built; scripts/smoke.sh cannot run on macOS.
+Next: export the opaque city's UVs and stage textures (or draw the road's texture layers alone) to see where the baked
+road shade is, before the sun shadows' blend rule is fixed.
+
 ## 2026-11-25 - car self shadows merged into main (Metal)
 - The user played day and night, was happy, kept the new slot limits and asked for the merge. Fast-forward of main and of
   the SDK's main; nothing pushed. Day demos on the final build: the first 3.5 minutes of one run, no traps, the match
