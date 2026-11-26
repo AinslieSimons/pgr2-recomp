@@ -93,8 +93,8 @@ void Init() {
 namespace pgr2 {
 uint32_t race_fps = 30;  // the frame rate of races, 30 as on the console (src/game/hooks.cpp)
 bool cpu_car_shadows = true;  // every car with the followed car's sun shadow (src/game/car_shadows.cpp)
-bool car_self_shadows = true;  // by day every car shades itself from its own sun shadow map, Metal (src/game/car_self_shadow.cpp)
-uint32_t car_self_shadow_strength = 100;  // percent of the sun's direct light the self shadow takes away
+bool car_self_shadows = true;  // every car shades itself, from its sun shadow map by day and its street light maps by night, Metal (src/game/car_self_shadow.cpp)
+uint32_t car_self_shadow_strength = 100;  // percent of the self shadow's full effect
 uint32_t street_light_reach = 200;  // street lights' shadow reach, percent of each light's radius (src/game/night_shadows.cpp)
 uint32_t street_light_shadows = 1;  // the street lights' car shadows: 0 as the console, 1 (default) shadow maps (src/game/night_shadows.cpp)
 bool cone_lighting = true;  // cones lit and shaded as the city around them, by day and by the street lights at night (src/game/cones.cpp)
@@ -151,9 +151,9 @@ const app::GameInfo app::kGame = {
     .options = {{"skip_intro", &pgr2::skip_intro, nullptr, "Skip intro movies", "At the next start."},
                 {"cpu_car_shadows", &pgr2::cpu_car_shadows, nullptr, "Sun shadows on every car", "Not on the console, where only the followed car has one; at once."},
                 {"car_self_shadows", &pgr2::car_self_shadows, nullptr, "Cars shadow themselves",
-                 "On by default: by day every car's mirrors, spoiler, arches and body shade it from the sun, other cars as well as yours (they need \"Sun shadows on every car\"); macOS (Metal) only; at once."},
+                 "On by default: every car's mirrors, spoiler, arches and body shade it, other cars as well as yours: from the sun by day (other cars need \"Sun shadows on every car\"), and from each street light that casts its shadow on the road by night (needs the street light shadow maps); macOS (Metal) only; at once."},
                 {"car_self_shadow_strength", nullptr, &pgr2::car_self_shadow_strength, "Cars' own shadow strength (%)",
-                 "100 by default, 0 to 100: how much of the sun's direct light the cars' own shadows take away; at once."},
+                 "100 by default, 0 to 100: how much of their full effect the cars' own shadows have; at once."},
                 {"menus_4x3", &pgr2::menus_4x3, nullptr, "Menus at 4:3",
                  "On by default: the menus, laid out for 4:3, keep their shape with bars each side on a wide screen; races stay wide. Off, they stretch as on a console set to widescreen; at once."},
                 {"hide_hud", &pgr2::hide_hud, nullptr, "Hide the race HUD", "For screenshots and replays; at once."},

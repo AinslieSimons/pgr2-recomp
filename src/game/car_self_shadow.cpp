@@ -1,4 +1,4 @@
-// Cars shadowing themselves in the sun (car_self_shadows, by day, Metal). The console shades only the followed car by its own
+// Cars shadowing themselves (car_self_shadows, Metal): in the sun by day, and from the street lights by night. The console shades only the followed car by its own
 // shadow map, with the map's heavy polygon offset and one comparison; other cars' paint reads no map at all. Here every car
 // that gets a ground shadow (car_shadows.cpp draws each its own map) keeps that map in a slot of its own until the cars are
 // drawn, and each car draw of the main view reads its car's map in the pixel shader (gpu::DrawAdjust::self_map).
@@ -17,10 +17,17 @@
 // Render thread: a car draw's place in the camera's view comes from its constants (car_reflections.cpp CarLensDraw), and it
 // takes the map of the car nearest that place.
 //
-// Not done: night (the street lights), the mirror, the reflection cubes and the water.
+// Night: the road's street light shadows (night_shadows.cpp) already draw a map of each car from each lamp near it, as many
+// as the game's own shadows have, so nothing more is drawn. The cars' solid paint is drawn with the world (0x117C40),
+// before that pass, so it reads the last frame's maps, carried to this frame by the car's and the camera's move (a map is
+// fixed to its car, which does not change its shape). What is drawn after the pass (the glass among it) reads the frame's
+// own. The paint is lit by one light sample for all the lamps together, so each lamp takes a share of it, by how dark its
+// road shadow is: w = d / max(sum of d, ref) x cap, which fades in and out with the lamp.
+//
+// Not done: the mirror, the reflection cubes and the water.
 // Testing: PGR2_CAR_SELF_SHADOWS=0/1, PGR2_CAR_SELF_BIAS="slope offset" (the map draws' polygon offset, the console's "8 128"),
 // PGR2_CAR_SELF_TUNE="normal light radius" (the shader's offsets and filter, guest map texels), XBE_CAR_SELF_DEBUG=1 (the
-// shadow alone in place of the colour on the draws that read a map).
+// shadow alone in place of the colour on the draws that read a map), PGR2_CAR_SELF_NIGHT="cap ref" (the night shares).
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -43,7 +50,8 @@ namespace pgr2 {
 extern bool car_self_shadows;               // src/common/game_info.cpp
 extern uint32_t car_self_shadow_strength;   // src/common/game_info.cpp: percent
 bool DrawingWaterReflection();              // src/game/planar_water.cpp
-bool CarLensDraw(const gpu::State& s, float origin[3], float from[12]);  // src/game/car_reflections.cpp
+// src/game/car_reflections.cpp
+bool CarLensDraw(const gpu::State& s, float origin[3], float from[12], bool night);
 extern const uint32_t kPassTagCube, kPassTagCarCube;                    // src/game/car_reflections.cpp
 
 namespace {
@@ -84,6 +92,7 @@ constexpr float kFadeFrom = 0.11f, kFadeTo = 0.17f;
 
 struct Entry {
     uint32_t car = 0, texture = 0, size = 0;
+    uint32_t lamps = 0;     // night: the count in Set::lamp, in place of texture and matrix
     float at[3] = {};      // the car's place in the camera's view
     float matrix[16] = {};  // map = (dot(c0, p1), dot(c1, p1), ...): the four constants, p1 the place in view and 1
 };
@@ -91,8 +100,15 @@ struct Set {
     uint32_t serial = 0;  // from 1, each set published
     uint32_t count = 0;
     Entry entry[kEntries];
+    bool night = false;
+    gpu::SelfLamp lamp[kEntries][gpu::kSelfLamps];  // night: each entry's lamps
 };
 Set g_current;       // the title thread's, being drawn
+Set g_night;         // the title thread's: the night pass's maps (lamp[].weight each one's darkness until it is done)
+Set g_last;          // the title thread's: the last main view's night pass, for the next frame's paint
+float g_last_frame[kEntries][16];  // each of its cars' own space to that frame's view
+uint32_t g_last_camera = 0;
+constexpr uint32_t kCarRows = 0x14;  // the car's world matrix, rows of 16 bytes, its place the fourth (+0x44)
 Set g_sets[kSets];   // published: written before the tag that names them reaches a draw
 const Set* g_published = nullptr;  // the title thread's: the set last published
 uint32_t g_next = 0, g_upload = 0;
@@ -103,6 +119,8 @@ struct Slot {
 Slot g_slots[kSlots];
 uint32_t g_slots_used = 0;
 bool g_slots_failed = false;
+
+constexpr uint32_t kCamMirrored = 0x14;
 
 float F(uint32_t va) {
     const uint32_t v = R32(va);
@@ -123,12 +141,16 @@ bool Enabled() {
 
 }  // namespace
 
-// the maps being drawn are the main view's, by day, on a renderer that reads them
+// the maps being drawn are the main view's, on a renderer that reads them
 bool SelfShadowActive() {
-    if (!Enabled() || !gpu::g_self_shadow_backend.load(std::memory_order_relaxed) || R32(kNight) == 1 || DrawingWaterReflection())
-        return false;
+    if (!Enabled() || !gpu::g_self_shadow_backend.load(std::memory_order_relaxed) || DrawingWaterReflection()) return false;
     const uint32_t camera = R32(kCamera);
     return camera && R32(camera + kCamKind) == 0;
+}
+
+// by day: the maps made here, before the cars (at night the street light maps are read)
+bool SelfShadowByDay() {
+    return R32(kNight) != 1 && SelfShadowActive();
 }
 
 namespace {
@@ -224,12 +246,12 @@ void SelfShadowDrawGameMap(X86Context& ctx, uint8_t* base, void (*draw)(X86Conte
 
 // the followed car's map in the game's own surface, just drawn
 void SelfShadowNoteGameMap(uint32_t car) {
-    if (SelfShadowActive()) Note(car, R32(kMapTexture));
+    if (SelfShadowByDay()) Note(car, R32(kMapTexture));
 }
 
 // a car's map into a slot of its own, kept for its draws and its ground mesh: true when drawn
 bool SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength) {
-    if (!SelfShadowActive() || g_slots_used >= kSlots || !EnsureSlot(ctx, g_slots_used)) return false;
+    if (!SelfShadowByDay() || g_slots_used >= kSlots || !EnsureSlot(ctx, g_slots_used)) return false;
     const Slot& t = g_slots[g_slots_used++];
     const uint32_t surface = R32(kMapSurface), colour = R32(kMapColour);
     kernel::W32(kMapSurface, t.surface);
@@ -246,7 +268,7 @@ bool SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength) {
 // leaves, which the mesh draws with, its matrix back at c[0x8F] and its texture in the map's place (as night_shadows.cpp
 // DrawMesh). False where the car has no slot in the view's set
 bool SelfShadowGroundMesh(X86Context& ctx, uint32_t car) {
-    if (!SelfShadowActive() || !g_published) return false;
+    if (!SelfShadowByDay() || !g_published) return false;
     const Entry* e = nullptr;
     for (uint32_t i = 0; i < g_published->count; i++)
         if (g_published->entry[i].car == car) e = &g_published->entry[i];
@@ -275,22 +297,194 @@ bool SelfShadowGroundMesh(X86Context& ctx, uint32_t car) {
     return true;
 }
 
-// the view's maps are drawn: the set goes to its car draws
-void SelfShadowPublish() {
-    if (!SelfShadowActive()) return;
-    if (g_current.count) {
+namespace {
+
+using M4 = float[16];  // D3DX layout: row vectors, rows of 4
+
+void Mul4(const M4 a, const M4 b, M4 out) {
+    M4 o;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            float v = 0;
+            for (int k = 0; k < 4; k++) v += a[r * 4 + k] * b[k * 4 + c];
+            o[r * 4 + c] = v;
+        }
+    std::memcpy(out, o, sizeof(M4));
+}
+
+// the inverse of a rotation, scale and move (the fourth column 0 0 0 1)
+bool Invert4(const M4 m, M4 o) {
+    const float c0 = m[5] * m[10] - m[6] * m[9], c1 = m[6] * m[8] - m[4] * m[10], c2 = m[4] * m[9] - m[5] * m[8];
+    const float det = m[0] * c0 + m[1] * c1 + m[2] * c2;
+    if (!(std::fabs(det) > 1e-9f)) return false;
+    const float d = 1 / det;
+    std::memset(o, 0, sizeof(M4));
+    o[0] = c0 * d, o[1] = (m[2] * m[9] - m[1] * m[10]) * d, o[2] = (m[1] * m[6] - m[2] * m[5]) * d;
+    o[4] = c1 * d, o[5] = (m[0] * m[10] - m[2] * m[8]) * d, o[6] = (m[2] * m[4] - m[0] * m[6]) * d;
+    o[8] = c2 * d, o[9] = (m[1] * m[8] - m[0] * m[9]) * d, o[10] = (m[0] * m[5] - m[1] * m[4]) * d;
+    for (int c = 0; c < 3; c++) o[12 + c] = -(m[12] * o[c] + m[13] * o[4 + c] + m[14] * o[8 + c]);
+    o[15] = 1;
+    return true;
+}
+
+// the car's own space to the camera's view as they are now
+bool CarFrame(uint32_t car, uint32_t camera, M4 out) {
+    M4 world = {}, view;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 3; c++) world[r * 4 + c] = F(car + kCarRows + (r * 4 + c) * 4);
+    world[15] = 1;
+    for (int i = 0; i < 16; i++) view[i] = F(camera + kCamView + i * 4);
+    view[3] = view[7] = view[11] = 0, view[15] = 1;
+    Mul4(world, view, out);
+    for (int i = 0; i < 16; i++)
+        if (!std::isfinite(out[i])) return false;
+    return true;
+}
+
+// a set of maps, if it has any, goes to the draws that follow
+void Publish(Set& from) {
+    if (from.count) {
         const uint32_t n = g_next++ % kSets;
         static uint32_t serial = 0;
-        g_current.serial = ++serial;
-        g_sets[n] = g_current;
+        from.serial = ++serial;
+        g_sets[n] = from;
         g_published = &g_sets[n];
         std::atomic_thread_fence(std::memory_order_release);
         gpu::g_pass_tag = (gpu::g_pass_tag & ~kTagMask) | (n + 1) << kTagShift;
         static bool said = false;  // said without the draws' own line: no car draw carried the tag
-        if (!said) said = true, LOGR("car self shadows: the first set of maps published, %u of them", g_current.count);
+        if (!said) said = true, LOGR("car self shadows: the first set of maps published, %u of them", from.count);
     }
-    g_current.count = 0;
+    from.count = 0;
+}
+
+}  // namespace
+
+// the view's maps are drawn: the set goes to its car draws
+void SelfShadowPublish() {
+    if (!SelfShadowByDay()) return;
+    g_current.night = false;
+    Publish(g_current);
     g_slots_used = 0;
+}
+
+// a view's world is about to be drawn, its cars' solid paint with it (0x117C40, car_reflections.cpp's override): at night
+// the main view's draws take the last frame's maps, carried to where the cars and the camera are now
+void SelfShadowBeforeWorld() {
+    if (R32(kNight) != 1) return;
+    gpu::g_pass_tag &= ~kTagMask;
+    if (!SelfShadowActive()) return;
+    const uint32_t camera = R32(kCamera);
+    if (kernel::G<uint8_t>(camera + kCamMirrored) || camera != g_last_camera) return;
+    static Set carried;
+    carried.night = true;
+    carried.count = 0;
+    for (uint32_t n = 0; n < g_last.count; n++) {
+        const Entry& was = g_last.entry[n];
+        M4 now, back, move;
+        if (!was.lamps || !CarFrame(was.car, camera, now) || !Invert4(now, back)) continue;
+        Mul4(back, g_last_frame[n], move);  // this view to the car, to the last view
+        const uint32_t i = carried.count++;
+        carried.entry[i] = was;
+        for (int c = 0; c < 3; c++) carried.entry[i].at[c] = now[12 + c];
+        for (uint32_t k = 0; k < was.lamps; k++) {
+            gpu::SelfLamp& lamp = carried.lamp[i][k];
+            lamp = g_last.lamp[n][k];
+            // the constants are the map matrix's columns: each is moved as a column of move x matrix
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++) {
+                    float v = 0;
+                    for (int j = 0; j < 4; j++) v += move[c * 4 + j] * g_last.lamp[n][k].matrix[r * 4 + j];
+                    lamp.matrix[r * 4 + c] = v;
+                }
+        }
+    }
+    g_last.count = 0;  // this frame's pass keeps its own
+    Publish(carried);
+}
+
+// night_shadows.cpp: its pass is about to draw its maps
+void SelfShadowNightPass() {
+    gpu::g_pass_tag &= ~kTagMask;
+    g_night.count = 0;
+    g_night.night = true;
+}
+
+// night_shadows.cpp: it has drawn a car's map from a lamp into the slot texture names. matrix: the texture matrix (D3DX
+// layout, from the view being drawn); dark: how much of the road's light the lamp's shadow takes
+void SelfShadowNightMap(uint32_t car, uint32_t texture, uint32_t size, const float matrix[16], float dark) {
+    // what was in this slot is gone, whichever view draws now: a pass with more lamps than slots draws over its first maps,
+    // and any pass over the last frame's
+    for (Set* set : {&g_night, &g_last})
+        for (uint32_t i = 0; i < set->count; i++)
+            for (uint32_t k = 0; k < set->entry[i].lamps; k++)
+                if (set->lamp[i][k].map == texture) set->lamp[i][k] = set->lamp[i][--set->entry[i].lamps], k--;
+    if (!SelfShadowActive() || !size || !(dark > 0)) return;
+    const uint32_t camera = R32(kCamera);
+    if (kernel::G<uint8_t>(camera + kCamMirrored)) return;
+    uint32_t n = 0;
+    while (n < g_night.count && g_night.entry[n].car != car) n++;
+    if (n == g_night.count) {
+        if (n >= kEntries) return;
+        Entry& e = g_night.entry[n];
+        e = Entry{};
+        e.car = car, e.size = size;
+        float place[3];
+        for (int i = 0; i < 3; i++) place[i] = F(car + kCarPosition + i * 4);
+        for (int c = 0; c < 3; c++) {
+            float v = F(camera + kCamView + (12 + c) * 4);
+            for (int r = 0; r < 3; r++) v += place[r] * F(camera + kCamView + (r * 4 + c) * 4);
+            e.at[c] = v;
+        }
+        g_night.count++;
+    }
+    Entry& e = g_night.entry[n];
+    uint32_t k = e.lamps;
+    if (k < gpu::kSelfLamps) {
+        e.lamps++;
+    } else {  // full: in the faintest one's place, if darker
+        k = 0;
+        for (uint32_t i = 1; i < gpu::kSelfLamps; i++)
+            if (g_night.lamp[n][i].weight < g_night.lamp[n][k].weight) k = i;
+        if (!(dark > g_night.lamp[n][k].weight)) return;
+    }
+    gpu::SelfLamp& lamp = g_night.lamp[n][k];
+    for (int r = 0; r < 4; r++)  // transposed, as the shader reads it
+        for (int c = 0; c < 4; c++) lamp.matrix[r * 4 + c] = matrix[c * 4 + r];
+    lamp.weight = std::min(dark, 1.0f);
+    lamp.inv_size = 1.0f / float(size);
+    lamp.map = texture;
+}
+
+// night_shadows.cpp: the pass's maps are all drawn: each lamp's share worked out, and the set to the draws that follow
+void SelfShadowNightDone() {
+    static const auto share = [] {
+        std::pair<float, float> v{0.7f, 0.5f};
+        if (const char* e = std::getenv("PGR2_CAR_SELF_NIGHT")) std::sscanf(e, "%f %f", &v.first, &v.second);
+        return v;
+    }();
+    uint32_t most = 0, total = 0;
+    for (uint32_t n = 0; n < g_night.count; n++) {
+        const uint32_t lamps = g_night.entry[n].lamps;
+        float sum = 0;
+        for (uint32_t k = 0; k < lamps; k++) sum += g_night.lamp[n][k].weight;
+        for (uint32_t k = 0; k < lamps; k++) g_night.lamp[n][k].weight *= share.first / std::max(sum, share.second);
+        most = std::max(most, lamps), total += lamps;
+    }
+    if (g_night.count) {
+        static uint32_t frames = 0;
+        if (++frames % 600 == 1)
+            LOGR("car self shadows: night, %u cars with %u lamp maps (the most for one car %u, %u read at most)", g_night.count, total, most,
+                 uint32_t(gpu::kSelfLamps));
+    }
+    // kept for the next frame's paint, with where each car is in this view
+    const uint32_t camera = R32(kCamera);
+    if (g_night.count && SelfShadowActive() && !kernel::G<uint8_t>(camera + kCamMirrored)) {
+        g_last = g_night;
+        g_last_camera = camera;
+        for (uint32_t n = 0; n < g_last.count; n++)
+            if (!CarFrame(g_last.entry[n].car, camera, g_last_frame[n])) g_last.entry[n].lamps = 0;
+    }
+    Publish(g_night);
 }
 
 // the draw filter's part (src/game/draw_filter.cpp), on the render thread
@@ -298,9 +492,9 @@ void CarSelfShadowDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     const uint32_t tag = (s.pass_tag & kTagMask) >> kTagShift;
     if (!tag || tag > kSets || (s.pass_tag & (kPassTagCube | kPassTagCarCube))) return;
     float origin[3], from[12];
-    if (!CarLensDraw(s, origin, from)) return;
     std::atomic_thread_fence(std::memory_order_acquire);
     const Set& set = g_sets[tag - 1];
+    if (!CarLensDraw(s, origin, from, set.night)) return;
     static uint32_t seen_serial = 0;
     static uint64_t seen_frame = 0;
     if (set.serial != seen_serial) seen_serial = set.serial, seen_frame = adjust.frame;
@@ -343,9 +537,14 @@ void CarSelfShadowDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
         return v;
     }();
     static const float debug = std::getenv("XBE_CAR_SELF_DEBUG") && *std::getenv("XBE_CAR_SELF_DEBUG") == '1' ? 1.0f : 0.0f;
-    adjust.self_map = best->texture;
     std::memcpy(adjust.self_from, from, sizeof(adjust.self_from));
-    std::memcpy(adjust.self_matrix, best->matrix, sizeof(adjust.self_matrix));
+    if (set.night) {
+        adjust.self_lamps = set.lamp[best - set.entry];
+        adjust.self_lamp_count = best->lamps;
+    } else {
+        adjust.self_map = best->texture;
+        std::memcpy(adjust.self_matrix, best->matrix, sizeof(adjust.self_matrix));
+    }
     adjust.self_tune[0] = tune.normal, adjust.self_tune[1] = tune.light, adjust.self_tune[2] = tune.radius, adjust.self_tune[3] = strength;
     adjust.self_size = float(best->size);
     adjust.self_debug = debug;

@@ -23,7 +23,7 @@ extern bool cpu_car_shadows;  // src/common/game_info.cpp
 std::atomic<uint32_t> g_shadow_mark{1};  // the stencil value of this frame's sun shadows (src/game/draw_filter.cpp), 1 to 255
 // src/game/car_self_shadow.cpp
 void SelfShadowDrawGameMap(X86Context& ctx, uint8_t* base, void (*draw)(X86Context&, uint8_t*));
-bool SelfShadowActive();
+bool SelfShadowByDay();
 void SelfShadowNoteGameMap(uint32_t car);
 bool SelfShadowDrawMap(X86Context& ctx, uint32_t car, uint32_t strength);
 void SelfShadowPublish();
@@ -94,7 +94,7 @@ const std::vector<Other>& OtherCars(X86Context& ctx, uint32_t own) {
 // drawn. The game's map and its matrix are then made again as the game left them
 void SelfShadowMaps(X86Context& ctx, uint32_t followed) {
     using kernel::R32;
-    if (!pgr2::SelfShadowActive()) return;
+    if (!pgr2::SelfShadowByDay()) return;
     const uint32_t eax = ctx.eax, ecx = ctx.ecx, edx = ctx.edx;
     g_busy = true;
     uint32_t own = followed;

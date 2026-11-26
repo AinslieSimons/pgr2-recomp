@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-25 - night car self shadows from the street lights' road maps (branch car-self-shadow, Metal)
+- Each car shades itself from every lamp that casts its shadow on the road (the user's choice: as many as the road's). No
+  map is drawn for it: it reads the road pass's own (night_shadows.cpp hands each one over with its matrix and darkness).
+  Seen on the night replay: 5 to 10 a car mostly, 14 at most; 16 read at most (the darkest kept).
+- Share of the paint per lamp: darkness / max(sum, 0.5) x 0.7 (PGR2_CAR_SELF_NIGHT="cap ref"), four comparisons a lamp
+  (shader PixelKey::self 3, a texture array at slot 24, rows at buffer 5).
+- Timing: the cars' solid paint is mostly drawn before the night pass (172 car or glass draws came after it in the frame
+  looked at), so those read the last frame's maps, carried by the car's world matrix (+0x14, rows to +0x44) and the
+  camera's view; set at 0x117C40's entry. What is drawn after the pass reads the frame's own.
+- Night paint reads texture modes 0x8001 (the cube, no depth map), as much of the city does: told apart by the car
+  programs' world rows (B1001641, B1001681, B1001691, B0000631).
+- CORRECTION to the 2026-11-24 night entry: B10017D1 (modes 0x8401) is very likely not body paint: in the draw looked at
+  its vertices are in world space (c[118] to c[121] a plain view matrix) and it is drawn among the city's draws. Do not
+  rely on that entry's account of how the paint is lit.
+- Checked (muted, M4 Pro, 2560x1600, the night bumper replay, one run each way): shadow-only view shows whole cars reading
+  their maps; picture darker on cars, soft, with no speckle in the zoomed crops. Race frames, off to on: GPU mean 14.66 to
+  15.17 ms, p95 20.55 to 21.03; frame interval mean 17.40 to 17.55 ms. 469171 car draws read a map, 46713 (9.1%) found
+  none: cause not looked into. First day demo: the same match counts as before.
+- Not checked: the followed car in chase view beyond the start grid, cockpit, split screen, races with 1024 maps (23 slots:
+  a pass with more lamps than slots loses its first maps, so those cars' lamps), Windows build, smoke test.
+- night_shadows.cpp has a few added lines; branch street-shadow-perf edits the same file.
+
 ## Status
 - Milestone: 4 - races run under pad control; Windows: boots, movies, menus, races, saves, audio, reflections
 - XDK 5659: 191 of 250 functions, 13 of 13 data
@@ -37,7 +59,7 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   1 default, 0 the console's); about 2 ms a frame over the console's with 6+ cars on Metal; Windows to confirm
 - Cone lighting (2026-11-17, F1 > cone_lighting, Recomp > Detail; on by default, off the console's): cones sun shaded with
   city-dark shadows by day, lit and shadowed by street lights at night; confirmed on the Mac at night, Windows to confirm
-- Car self shadows (2026-11-24, branch car-self-shadow, Metal, by day; not in main): checked on the Mac with the demos; in-car views not yet
+- Car self shadows (2026-11-25, branch car-self-shadow, Metal, day and night; not in main): day checked on the Mac with the demos (liked in play), night with a bumper view replay (other cars only), not yet judged in play; in-car views by day not yet
 - Doppler (2026-11-21, F1 > doppler, Recomp > Game; 100 real for the cars by default, 0 the console's own): heard on the
   Mac at Real and kept; Windows to confirm
 - Upstream: draft PR description in .local/upstream-pr.md, not sent

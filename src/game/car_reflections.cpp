@@ -410,8 +410,11 @@ void CarTraceDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
 
 // the self shadows' part (src/game/car_self_shadow.cpp): a car draw of the main view, its object's origin in the camera's
 // view and the pixel's place there (3 rows of 4, from (x w, y w, w, 1), x and y the console pixel)
-bool CarLensDraw(const gpu::State& s, float origin[3], float from_out[12]) {
-    if (!s.vs || !(s.vs_handle & 1) || !s.rt.data || !CarModes(s.rs[gpu::kRsPsTextureModes]) || !MainView(s)) return false;
+// At night the paint reads its cube alone beside its colour (modes 0x8001, night too), as much of the city does: the car
+// programs are told from the rest by their world rows
+bool CarLensDraw(const gpu::State& s, float origin[3], float from_out[12], bool night) {
+    const uint32_t modes = s.rs[gpu::kRsPsTextureModes];
+    if (!s.vs || !(s.vs_handle & 1) || !s.rt.data || !(CarModes(modes) || (night && modes == 0x8001)) || !MainView(s)) return false;
     const Program& prog = ProgramFor(s);
     if (prog.rows < 0) return false;
     Affine world, from;
@@ -441,8 +444,10 @@ X86_FUNC(sub_00186B20) {
 }
 
 // the performance recorder's view of two functions nothing else overrides
+void SelfShadowBeforeWorld();  // src/game/car_self_shadow.cpp
 X86_EXTERN_FUNC(__imp__sub_00117C40);
 X86_FUNC(sub_00117C40) {
+    SelfShadowBeforeWorld();  // car_self_shadow.cpp: at night, the cars' paint reads its lamps' maps
     perf::Zone zone(pgr2::kZWorldDraw);
     __imp__sub_00117C40(ctx, base);
 }

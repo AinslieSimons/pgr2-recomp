@@ -42,6 +42,10 @@ bool DrawingWaterReflection();         // src/game/planar_water.cpp
 extern uint32_t street_light_shadows;  // src/common/game_info.cpp
 extern uint32_t street_light_reach;    // src/common/game_info.cpp: percent of each light's radius
 extern bool cpu_car_shadows;           // src/common/game_info.cpp
+// src/game/car_self_shadow.cpp: the cars read these maps on themselves too
+void SelfShadowNightPass();
+void SelfShadowNightDone();
+void SelfShadowNightMap(uint32_t car, uint32_t texture, uint32_t size, const float matrix[16], float dark);
 extern std::atomic<uint32_t> g_shadow_mark;  // src/game/car_shadows.cpp
 // perf: the street lights' car shadows drawn, the cars the night pass looked at and the lights it found for them, per frame
 std::atomic<uint32_t> g_night_shadows{0}, g_night_cars{0}, g_night_lights{0};
@@ -198,6 +202,7 @@ void DrawMesh(X86Context& ctx, uint32_t car, uint32_t texture_header, const Matr
 struct Pending {
     uint32_t car, colour;
     float dir[3];
+    float dark;  // how much of the road's light this shadow takes, 0 to 1
 };
 std::vector<Pending> g_pending;
 std::vector<Slot> g_batch;
@@ -256,6 +261,7 @@ void FlushBatch(X86Context& ctx) {
     pgr2::cpu_car_shadows = false;  // the mesh of each car alone (car_shadows.cpp would add the others')
     g_inner = true;
     static bool ok[64];
+    pgr2::SelfShadowNightPass();
     for (size_t start = 0; start < g_pending.size(); start += g_batch.size()) {
         const size_t end = std::min(g_pending.size(), start + g_batch.size());
         for (size_t i = start; i < end; i++) {
@@ -265,7 +271,10 @@ void FlushBatch(X86Context& ctx) {
             ok[i - start] = PrepareSlot(ctx, t, kBatchArena + uint32_t(i - start) * g_batch_bytes, g_batch_bytes, g_batch_size) &&
                             DrawMap(ctx, t, g_batch_size, p.car, p.dir);
             if (g_profiling) g_profile.map_ms += NowMs() - t0, g_profile.maps++;
-            if (ok[i - start]) std::memcpy(g_batch_matrix[i - start], g_captured_m, sizeof(Matrix));
+            if (ok[i - start]) {
+                std::memcpy(g_batch_matrix[i - start], g_captured_m, sizeof(Matrix));
+                pgr2::SelfShadowNightMap(p.car, t.texture, g_batch_size, g_captured_m, p.dark);
+            }
         }
         g_gathered_car = 0;  // the maps' draws may have used the list
         for (size_t i = start; i < end; i++) {
@@ -286,6 +295,7 @@ void FlushBatch(X86Context& ctx) {
     std::memcpy(&kernel::G<uint8_t>(kSunDirection), sun, 12);
     kernel::W32(kSunColour, sun_colour);
     g_pending.clear();
+    pgr2::SelfShadowNightDone();
 }
 
 }  // namespace
@@ -381,6 +391,8 @@ X86_FUNC(sub_000C7C00) {
         const float light = ambient * (1.0f / want - 1.0f) / lift;  // colour x lift = ambient (1 / shade - 1)
         p.colour |= uint32_t(std::clamp(std::lround(light * 255.0f), 0L, 255L)) << shift;
     }
+    const float lum = (0.299f * float(shade >> 16 & 0xFF) + 0.587f * float(shade >> 8 & 0xFF) + 0.114f * float(shade & 0xFF)) / 255.0f;
+    p.dark = std::clamp(1.0f - std::pow(lum, kDarken), 0.0f, 1.0f);
     g_pending.push_back(p);
     ctx.esp += 8;  // ret 4
 }
