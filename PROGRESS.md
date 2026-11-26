@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-25 - car self shadows merged into main (Metal)
+- The user played day and night, was happy, kept the new slot limits and asked for the merge. Fast-forward of main and of
+  the SDK's main; nothing pushed. Day demos on the final build: the first 3.5 minutes of one run, no traps, the match
+  counts as before; a second, full run was stopped early when the user said the demos are fine. scripts/smoke.sh not run
+  (it cannot run on macOS). Windows not built.
+- Next: branch street-shadow-perf also edits night_shadows.cpp (the slot constants among it): resolve when it merges,
+  keeping the slots at 0x20000000.
+
 ## 2026-11-25 - more room for the night shadow maps (branch car-self-shadow)
 - A pass with more lamp shadows than slots draws over its first maps: the road is fine (drawn in batches), the cars lose
   those lamps' self shadows. The user asked for more room: 128 slots of 512x512 (was 64, held by the count), or 65 of
