@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - global lighting: props were placed wrong; fixed (branch global-lighting; not in main)
+- **The cause behind the full layer and the missing bollard shadows: draw_world::ObjectWorld inverted the 4 x 4 of
+  c114..c117.** c116 (depth) is nearly the w row scaled and shifted, so that inverse rests on a difference the float
+  constants hardly hold. In a tracked panning shot one fixed model's places moved by up to about 3 m. It now solves
+  with c114, c115, c117 (as the receivers' lookup does) and only checks that c116 follows.
+- Evidence: XBE_SUN_DUMP now writes, with each screenshot, the casters and that frame's camera. At read 6942 the new
+  casters, projected with it, lie on the visible bollards' caps and bases, the grey posts and the barrels (before: many
+  offset copies smeared about them). A whole demo run to read 9798 peaked at about 276,000 new triangles in the 30 s
+  reports (before: all 2,097,152, full). The commonest meshes' places are metres apart (before: 0.25 to 0.5 m).
+- View 11 (new layer alone): thin shadow lines cross the road at reads 3322 and 9798 (probably the lamp posts'), and
+  shadows show by the roadside posts at 3322. **The bollards' own shadows are not made out at 6942** (a long lens low
+  over the ground may squeeze them away: not checked). Thin saw-tooth stripes remain on the guard rail there, cause
+  not shown.
+- **The normal picture with sun = 60 still shows no change seen by eye at the three reads** (not pixel compared). At
+  3322 held shade covers much of the road, where nothing is meant to be added. No look judged, cost not measured.
+- **light_export.cpp used the same inverse: exports made before this, and the Phase 0 analysis of their placed
+  objects (input props, other programs), have positions that can be metres out.** City draws were not affected. Not
+  re-exported. The export also keeps its 32 places a mesh.
+- Also in: the log's 30 s report of which prop meshes hold the most triangles. The settle and 15 cm triangle rules
+  stay; how much they still matter with true places is not measured. Windows not built.
+Next: a normal-lens spot near props to judge the look and the bollards; then strength and colour, and GPU and CPU cost.
+
 ## 2026-11-26 - global lighting: which props cast sun shadows (branch global-lighting; not in main)
 - New: tune view 12 (ao::g_view): each kind of 3D draw in a flat colour, listed in the log ("draw pick"). Five levels a
   channel survive the gamma ramp (seen as about 10, 77, 138, 201, 255), red the 25s, green the 5s.
