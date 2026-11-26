@@ -22,6 +22,7 @@ extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, s
 void InstallBakedAo();  // src/game/baked_ao.cpp
 void InstallLightExport();  // src/game/light_export.cpp
 void InstallLightingTune();  // src/game/lighting_tune.cpp
+void InstallSunShadows();    // src/game/sun_casters.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
@@ -90,6 +91,7 @@ void Init() {
     pgr2::InstallBakedAo();
     pgr2::InstallLightExport();
     pgr2::InstallLightingTune();
+    pgr2::InstallSunShadows();
     pgr2::RaiseFrameCap();
 }
 }  // namespace

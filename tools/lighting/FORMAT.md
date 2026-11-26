@@ -55,7 +55,8 @@ Degenerate triangles (strip joins) are kept; drop them when reading.
 
 Notes for readers: a mesh with many records at different transforms is moving or instanced (the writer stops after 32
 transforms of one draw key). `kWorld` assumes the program makes oPos = c114..c117 . v0; programs that move vertices
-first (wind-swayed trees, skinned things) will not satisfy it.
+first (wind-swayed trees, skinned things) will not satisfy it. **The 32 places a mesh also drop fixed props repeated along a street**, so
+an export lacks their later places.
 
 ## What the analysis must answer (global-lighting report, Phase 0)
 1. Which classes of caster does the game's baked vertex colour already hold shadows of? Compare vertex colour on

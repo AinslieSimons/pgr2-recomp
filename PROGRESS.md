@@ -2,6 +2,35 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - global lighting: first sun shadow maps, unfinished (branch global-lighting; not in main)
+The user chose to keep the game's tree shade. Off unless the lighting tune file's "sun" sets a strength. Metal, day,
+clear weather. sdk gpu/sun_shadow.{h,mm}, src/game/sun_casters.cpp.
+- One 2048 map, 80 m to each side, two layers: held (steep triangles of the opaque city) and new (opaque, z-writing
+  SetVertexShaderInput draws). City pixels: colour x lerp(1, shade, strength x (1 - Vnew) x Vheld). Alpha tested and
+  blended draws cast nothing, so the game's tree shade layer stays and nothing is added under leaves or fences.
+- Seen: both layers are drawn and read. View 11 (new layer alone) shows a band across the road at read 3322, hidden in
+  view 9 by held shade there. The held red at 3322 is real: with the map of that frame, a CPU trace found 89 of 100
+  road points blocked by city geometry (the large shapes high toward a 21 degree sun, probably buildings). View 10's
+  1 m stripes lie flat on the road at read 6942.
+- **The normal picture with sun = 60 shows no difference seen by eye at reads 3322, 6942, 9798** (not pixel compared).
+  No look has been judged. GPU and CPU cost not measured.
+- **The green bollards at read 6942 cast nothing, and the draws that make them are not identified.** A search of the
+  non-city programmable draws by screen place matched small input draws (probably the grey posts) and car-style programs
+  (probably cars passing); it did not search city-program or fixed function draws.
+- **The caster store is incomplete.** Only a mesh's first 32 places are kept (412 meshes passed that in a demo run), and
+  with 4096 the new layer filled its 2,097,152 triangles. So something arrives at ever new places: movers, or one place
+  reconstructed differently from frame to frame (not told apart). Needs a better rule, such as deduplication by
+  distance, or taking a place only once it is seen again. light_export.cpp has the same 32 cap: its exports, and the
+  analysis made from them, lack those places too.
+- The replay's trackside cameras zoom (read 6942: about 6 degrees across). The map is now centred ahead of the viewer
+  by the zoom (30 to 120 m); whether that covers such shots is not verified. The first version centred it on c126,
+  which was replaced by the place from the view-projection (c126 not shown to be wrong).
+- Testing: tune view 9 (terms: blue added, red held), 10 (lookup place), 11 (new alone); XBE_SUN_DUMP=file keeps the
+  last 12 maps' casters (game geometry: .local only); XBE_SUN_TRAVEL="x y z" overrides the sun.
+- Windows not built (stubs there). scripts/smoke.sh cannot run on macOS. The shader changes drop the Metal shader cache.
+Next: identify the bollards' draws (log by screen place across every draw kind), then a caster rule that keeps repeated
+props without filling the layer; only then judge the look.
+
 ## 2026-11-26 - global lighting: the tree shade is a layer drawn over the road (branch global-lighting; not in main)
 - **The entry below is wrong about read 6942:** at full size the dappled patches are in the vertex colour view too. The
   debug views leave blended draws alone, so the patches lay over every view alike.
@@ -105,7 +134,7 @@ road shade is, before the sun shadows' blend rule is fixed.
   achievements.toml); all 64 live (2026-10-21); the pop-up confirmed on Windows
 - System link: works headless (scripts/linktest.sh); Windows to try
 - CPU renderer: near-camera band fixed (2026-10-20)
-- Global lighting (macOS Metal, branch global-lighting, not in main): Phase 0 and in-game debug tools; sun shadows not started
+- Global lighting (macOS Metal, branch global-lighting, not in main): Phase 0, debug tools, and unfinished sun shadows (off by default)
 - Checks: scripts/smoke.sh before main; scripts/linktest.sh, savetest.sh, soak.sh
 - Docs: FINDINGS.md (what is established, by topic), WINDOWS.md (testing)
 - Releases: PAL and NTSC (same code, one package; NTSC smoke OK from its disc image); 1.6.0 (2026-11-03) installs a prebuilt package

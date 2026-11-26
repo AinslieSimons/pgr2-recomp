@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "draw_world.h"
 #include "gpu/shaders.h"
 #include "gpu/state.h"
 #include "gpu/texture.h"
@@ -32,7 +33,7 @@ using kernel::R32;
 constexpr uint32_t kCamera = 0x3CD804, kCamKind = 0x40, kCamView = 0xF0;  // the camera being drawn; kind 0 the main view
 constexpr uint32_t kCity = 0x38317C, kNight = 0x49EF6C, kWeather = 0x383184;
 constexpr uint32_t kSunDirection = 0x49EE8C, kSunColour = 0x49EEA8, kAmbient = 0x49EEAC;
-constexpr uint32_t kViewProjection = 114;  // c114 to c117: dp4 rows, position to clip
+using draw_world::kViewProjection;
 
 enum : uint32_t { kCityFlag = 1, kInput = 2, kAlphaTest = 4, kBlend = 8, kZWrite = 16, kColour = 32, kWorld = 64, kCar = 128 };
 constexpr uint32_t kTransformsPerMesh = 32, kRecordsPerProgram = 40000;
@@ -55,52 +56,6 @@ struct {
     float rows[16] = {};
     uint8_t view[64] = {};
 } g_city;
-
-bool Invert(const double* m, double* out) {
-    double a[4][8] = {};
-    for (int r = 0; r < 4; r++) {
-        for (int c = 0; c < 4; c++) a[r][c] = m[r * 4 + c];
-        a[r][4 + r] = 1;
-    }
-    for (int c = 0; c < 4; c++) {
-        int p = c;
-        for (int r = c + 1; r < 4; r++)
-            if (std::fabs(a[r][c]) > std::fabs(a[p][c])) p = r;
-        if (std::fabs(a[p][c]) < 1e-12) return false;
-        if (p != c)
-            for (int k = 0; k < 8; k++) std::swap(a[p][k], a[c][k]);
-        const double d = a[c][c];
-        for (int k = 0; k < 8; k++) a[c][k] /= d;
-        for (int r = 0; r < 4; r++) {
-            if (r == c) continue;
-            const double f = a[r][c];
-            for (int k = 0; k < 8; k++) a[r][k] -= f * a[c][k];
-        }
-    }
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++) out[r * 4 + c] = a[r][4 + c];
-    return true;
-}
-
-// the object's transform: inverse(city view-projection) x the draw's c114..c117, when that comes out affine
-bool ObjectWorld(const gpu::State& s, float world[12]) {
-    double w[16], m[16];
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++) w[r * 4 + c] = s.vsc[kViewProjection + size_t(r)][size_t(c)];
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++) {
-            double v = 0;
-            for (int k = 0; k < 4; k++) v += g_city.inverse[r * 4 + k] * w[k * 4 + c];
-            m[r * 4 + c] = v;
-        }
-    // float constants through the inverse: the bottom row to a few thousandths of (0 0 0 1)
-    if (std::fabs(m[12]) > 2e-3 || std::fabs(m[13]) > 2e-3 || std::fabs(m[14]) > 2e-3 || std::fabs(m[15] - 1) > 2e-2) return false;
-    for (int i = 0; i < 12; i++) {
-        if (!std::isfinite(m[i])) return false;
-        world[i] = float(m[i]);
-    }
-    return true;
-}
 
 File* FileFor(uint32_t city, uint32_t night, uint32_t weather) {
     File& file = g_files[{city, night, weather}];
@@ -155,7 +110,7 @@ void Census(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count, 
         if (!g_city.have || std::memcmp(rows, g_city.rows, sizeof rows)) {
             double m[16];
             for (int i = 0; i < 16; i++) m[i] = rows[i];
-            g_city.have = Invert(m, g_city.inverse);
+            g_city.have = draw_world::Invert(m, g_city.inverse);
             std::memcpy(g_city.rows, rows, sizeof rows);
         }
         std::memcpy(g_city.view, view, 64);
@@ -165,7 +120,7 @@ void Census(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count, 
     bool known = city;
     if (!city && programmable && g_city.have && !std::memcmp(g_city.view, view, 64)) {
         float m[12];
-        if (ObjectWorld(s, m)) std::memcpy(world, m, sizeof m), known = true;
+        if (draw_world::ObjectWorld(s, g_city.inverse, m)) std::memcpy(world, m, sizeof m), known = true;
     }
 
     const bool input = s.input_active;

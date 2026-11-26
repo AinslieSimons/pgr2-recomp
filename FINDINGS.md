@@ -179,6 +179,8 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   patches under trees are blended city draws over the opaque road and grass (program C7FBE3CE58CE965D, z write off),
   not the road's vertex colour: leaving them out removes the shade and keeps the car shadows. Of that program's two
   blended kinds in the frame, the multiply (blend ZERO / SRC_COLOR) is inferred to be the shade.
+- **[PGR2] The demos' trackside replay cameras zoom** (2026-11-26, read 6942): static in place for seconds, about 6
+  degrees across, so what fills the picture is far from the camera.
 - **[PGR2] Street light car shadows** (2026-11-16). At night only (0x17FE7E) the race view runs 0x32D10: for each car in view
   the road plane under it (three points of the car, a cross product), the lights within 50 m from the grid 0x2D9808 (records
   0x54 bytes in [0x2D97FC], count [0x2D9800]; type +0x50 & 0x1F 2 or 3, place +0x38, radius +0x28, inner +0x2C, colour +0x24;
