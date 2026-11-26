@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - cone shadows follow the road's height (branch shader-hash-audit)
+- The user saw short shadows with straight ends pointing back toward the chase camera. Not the headlights: the log gave
+  them as street lamps ahead, 3.4 to 4 m long. AddBand drew each shadow level, at the cone's ground height. On the start
+  straight of the night cone challenge the road is a steady slope of about 2.7 % there: up to 12 cm above the level
+  shadow 4 m back (and as much below it forward), and kPullToEye clears only a few cm. The same black shadows pulled
+  0.10 of the way to the eye (not 0.015) showed their full length (and painted over cones).
+- Now each strip point takes the road's height from the collision mesh (0xC74D0 with no list, as the call at 0x18484);
+  further than 0.15 m + 12 % of the way from the cone's height, or nothing found, keeps the cone's height. The shape is
+  still worked out on the level (on this slope a long shadow's true length differs by a few percent; not corrected).
+- Heights are cached by place: about 1,400 a frame at that start, 1.0 ms a frame looked up afresh, 0.04 ms cached
+  (0 to 5 lookups a frame standing, 22 on average over the last 300 frames, driving; worst frame there 0.23 ms; the first
+  300 had one of 1.1 ms). No fallbacks standing; 18 of 419,530 in the driving window (measured before the cache).
+- Seen at normal shading in the same night run: the shadows toward the camera run back and taper. Not checked: replay
+  cameras, bends, crests, banked or bumpy road, other tracks, Windows. The demos have no cones and were not rerun.
+  Not played by the user yet.
+
 ## 2026-11-26 - cone shadow shape takes the tip in (branch shader-hash-audit)
 - The user asked for it. cones.cpp's cone now reaches 1.376 m, 0.036 m in radius (was 0.976 m and a flat top of 0.109 m):
   the same straight taper carried on. This replaces the 2026-11-18 blunt-ended shadows, which rested on the first

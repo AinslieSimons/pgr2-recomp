@@ -441,6 +441,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
 - Shadows: 0x360E0 from the view at 0x17FDB0, day only; 0x354B0 flattens the cone along the sun (D3DXMatrixShadow
   into SetTransform(6)) and draws it with Begin/End (FVF 0x42, multiply, polygon offset) in the shade
   ambient / (ambient + sun) blended halfway to white (0x1AF80): about 0.8 of the road.
+- Road height query 0xC74D0: thiscall on 0x381910 (list or 0, place, 0, 0, 2, flag out or 0, colour out or 0; ret 0x1C),
+  height in st0. The cone update 0x35770 passes a list (0x37EA20, filled by 0xC7980); with 0 it looks up the grid (as
+  0x18484). cones.cpp's night shadows lie on it.
 - Street light records 0x2D97FC (0x54 each, count 0x2D9800): place +0x38, colour +0x24, radius +0x28, fade +0x2C,
   type +0x50 (& 0x1F: 2, 3 cast); strength 0x409E0 (point, normal).
 - A car's lamps: light table car+0xB68, 11 entries of 0x60: +0x30 world place, +0x3C way, +0x48 car-space place, +0x24 colour,
