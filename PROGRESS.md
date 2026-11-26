@@ -11,9 +11,10 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   no alpha test). Left out now, by the hash, so the game's tree shade is not doubled.
 - The 32 places a mesh are gone. A prop is a mesh within 0.25 m of a place; it casts once seen there again 0.5 s on
   (what moves does not), and one prop triangle is kept for a 15 cm cube, facing and size. With the trees out, the new
-  layer reached 1.13 million of 2,097,152 triangles by read 6942 of a demo run and did not fill (before: full). One run;
-  how much real geometry the triangle rule drops, and a whole race, are not measured. 74 draws and fewer had a place
-  that could not be read, in a 30 s report.
+  layer held 1.12 million of 2,097,152 triangles at map 241 of a demo run, near read 6942 (before: full by then).
+  **It still fills later:** a run to read 9798 had it full at map 361, in the same city. So the caster rule is not good
+  enough yet. What fills it is not known; how much real geometry the triangle rule drops is not measured. 74 draws and
+  fewer had a place that could not be read, in a 30 s report.
 - Seen in view 11 (new layer alone) at 6942: new shadows by the rails and barrel posts. **No shadow is made out at the
   bollards, and whether they are in the layer is not established** (an overlay with an earlier run's camera values did
   not line up; the camera zooms). **The guard rail shows saw-tooth stripes there**: a caster close on the receiver is
