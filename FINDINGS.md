@@ -429,7 +429,8 @@ The disc has no particle or effect data (no file or string names smoke or partic
 - **Vertex shader handles are not names** (2026-11-26): a program's handle is a guest address and moves with the memory
   layout (those written in these notes may be 0x400 high now). Match programs by microcode hash (gpu::VertexShader::hash).
   The cone program: 3D0F215F5DF78DF5, at B10016F1 then. A cone is four draws, two with it and two with CC5ECCF3C367DACB
-  (B10016D1), which reads c31, c33, c34 too.
+  (B10016D1), which lights the same way: it draws the tip (0.976 to 1.376 m, radius 0.109 to 0.036) and the base's top.
+  The model's measures below are the first program's vertices only, without the tip.
 - Bodies: 0x35BF0, each through 0x34920, model 0x34780; program B1001AF1 (that handle then): oD0 = c34 + c34.w c33 max(N.-c31, 0), N and
   c31 in view space. c33 white (0x28F91C), c34 the road colour /255 (+0.25 in camera views 3, 4, 13), w 0 in shade.
   At night c31 is the headlights' way where 0x16EF0 (the beam: 30 m, a 2:1 wedge) reaches the cone, else left over.

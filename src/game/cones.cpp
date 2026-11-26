@@ -5,7 +5,7 @@
 // - The update (0x35770) asks the road's collision mesh (0xC74D0) what is under each cone: its height (+0x1948), the road's colour
 //   there (+0x1954, ARGB, the lighting baked into the collision mesh, the night set's at night) and, by day, whether that road is
 //   in a building's shade (+0x1950).
-// - The bodies (0x35BF0, each cone through 0x34920, its model drawn by 0x34780) use one vertex program (kConeProgram): oD0 = c34 + c34.w x
+// - The bodies (0x35BF0, each cone through 0x34920, its model drawn by 0x34780) use two vertex programs (kConeProgram, kConeTipProgram): oD0 = c34 + c34.w x
 //   c33 x max(N.-c31, 0), N in view space; c31 the light's way in view space, c33 the light's colour (white, 0x28F91C), c34 the
 //   road colour under the cone /255 (+0.25 in camera views 3, 4 and 13) with w 1 in the sun, 0 in shade. The road colour already
 //   holds the sun, so a sunlit cone's shaded side is as bright as sunlit road and its lit side saturates: they look flat. At night
@@ -94,13 +94,15 @@ constexpr uint32_t kSetCullMode = 0x1C11D0, kCullModeCopy = 0x486146;  // stdcal
 constexpr uint32_t kRegLight = 0x7F, kRegColour = 0x81, kRegAmbient = 0x82;  // c31, c33, c34
 constexpr uint32_t kConeRows = 0x1828;           // its axes in the world (x, y, z; 0x10 apart), then its place (+0x1858)
 // at night a cone's lights go to the draw as gpu::DrawAdjust::lights: a mark in hardware register 15 (count, kLightsMark), then
-// 4 registers a light. The cone program reads none of 0 to 57 and the game sets none of them (dump of a cone draw's constants)
+// 4 registers a light. The cone programs read none of 0 to 57 and the game sets none of them (dump of a cone draw's constants)
 constexpr uint32_t kLightsMarkReg = 15, kLightsReg = 16;
 constexpr float kLightsMark = 4242.0f;
-// the cone models' vertex program, by its microcode's hash (gpu::VertexShader::hash). Its handle is a guest address and moves
-// with the game's memory layout: this was matched by handle (B1001AF1) until the programs had moved down by 0x400 (the cones'
-// to B10016F1) and no cone took its lights (found 2026-11-26)
-constexpr uint64_t kConeProgram = 0x3D0F215F5DF78DF5ull;
+// the cone models' two vertex programs, by their microcode's hash (gpu::VertexShader::hash). Handles are guest addresses and
+// move with the game's memory layout: the first was matched by handle (B1001AF1) until the programs had moved down by 0x400
+// (to B10016F1) and no cone took its lights (found 2026-11-26). The second (B10016D1 then, one texture coordinate to the
+// first's two, the same lighting) draws the tip from 0.976 to 1.376 m and the base's top; unlit, the tips stayed dim. Other
+// things use it too, without the lights' mark
+constexpr uint64_t kConeProgram = 0x3D0F215F5DF78DF5ull, kConeTipProgram = 0xCC5ECCF3C367DACBull;
 constexpr int kExtraLights = 4;
 constexpr uint32_t kGameLightColour = 0x28F91C;  // the game's c33 (white), which 0x35BF0 leaves set by day for what follows
 
@@ -754,9 +756,10 @@ void ConeLightsDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     if (s.vsc[kLightsMarkReg][1] != kLightsMark || !(s.vs_handle & 1) || !s.vs) return;
     // a program's first draw reaches the filters before the backend has hashed it (gpu::EnsureProgramHash, the same hash)
     const uint64_t hash = s.vs->hash ? s.vs->hash : gpu::Hash(s.vs->program.data(), s.vs->program.size() * 4) | 1;
-    if (hash != kConeProgram) return;
-    static bool told = false;
-    if (!told) told = true, LOGR("pgr2: cone lights: cone program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)hash);
+    if (hash != kConeProgram && hash != kConeTipProgram) return;
+    static bool told[2] = {};
+    if (bool& t = told[hash == kConeTipProgram]; !t)
+        t = true, LOGR("pgr2: cone lights: cone program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)hash);
     adjust.lights = kExtraLights;
     adjust.lights_reg = kLightsReg, adjust.lights_place = 0, adjust.lights_normal = 1;
 }

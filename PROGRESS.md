@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - cone tips take the lamp lights too (branch shader-hash-audit)
+- The user asked to check the cones' other two draws (program CC5ECCF3C367DACB). Their vertices: the tip, 0.976 to 1.376 m
+  (radius 0.109 to 0.036), and a flat square at 0.097 m, the base's top. The runtime's translation of both programs has the
+  same lighting maths (v0 place, v1 normal). ConeLightsDraw now takes both hashes (the lights' mark still gates it).
+- Night cone challenge, same input, three runs: as before, the tips are dim and flat over lit bodies; with the draws left
+  out, the cones end at the white band's top; lit, the tips match the bodies. Seen on the start straight only.
+- Found, not changed: cones.cpp's shape (ConeRadius, kConeTop 0.976, "flat top") was measured from the first program's
+  vertices alone and lacks the tip. The night shadows, the headlight blocking and the height a cone is lit at use it.
+  The 2026-11-18 change to blunt-ended shadows rests on it.
+
 ## 2026-11-26 - shader handle checks audited: cones and baked AO matched by microcode hash (branch shader-hash-audit)
 - Vertex shader handles are guest addresses; the programs now sit 0x400 below the ones written down (branch
   global-lighting found it). main had two literal program handle checks, both stale, both now by gpu::VertexShader::hash:
