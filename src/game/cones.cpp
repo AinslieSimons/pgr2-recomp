@@ -26,7 +26,7 @@
 //   (gpu::DrawAdjust::lights, the SDK), each from its own way; the rest go into the ambient at kSpill, with the road colour under
 //   it. A headlight whose way to a cone passes through another cone does not light it.
 // - At night each upright cone near the camera or the player's car casts a shadow from up to kConeShadows lights, the strongest at
-//   the cone first, street lights and headlights alike. Each is the ground the cone (base, body, flat top) hides from that light,
+//   the cone first, street lights and headlights alike. Each is the ground the cone (base and tapered body to its narrow top) hides from that light,
 //   worked out on the CPU; a headlight is lower than the cone's top, so its shadow does not close and ends with the beam. Its shade
 //   at each point is 1 less that light's share of all the light on the road there (every street light reaching the cone by its
 //   distance, every headlight's beam, the road's own). The frame's shadows are drawn after the pass, darkest first, each pixel
@@ -122,9 +122,10 @@ constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the
 constexpr float kLampLight = 1.5f;          // a street light's light on the road at full strength, the road's own being 1 (its shadow 0.4)
 constexpr float kBeamShadow = 0.25f;        // a headlight's shadow at full beam: its share of the lit road (both: 79 -> 45 of 255)
 constexpr float kBeamLight = 0.5f;          // a headlight's at full beam (a quarter of the road's light with both lamps: 79 -> 45 of 255)
-// the cone models (the cone program's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
-// from 0.268 m in radius at 0.097 m up to a flat top 0.109 m in radius at 0.976 m; not scaled by the cone's matrix
-constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 0.976f, kTopRadius = 0.109f;
+// the cone models (both cone programs' vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
+// tapering straight from 0.268 m in radius at 0.097 m to 0.036 m at 1.376 m (the second program's tip from 0.976 m, where it is
+// 0.109 m, was left out until 2026-11-26); not scaled by the cone's matrix
+constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 1.376f, kTopRadius = 0.036f;
 constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)
 constexpr int kFallenShadows = 3;           // a fallen cone's (the game's own shadow, each a whole pass)
 constexpr int kConeShadows = 12;           // the shadows a cone casts at night at most: each headlight reaching it, then its
@@ -473,7 +474,7 @@ struct ShadowBand {
 std::vector<ShadowBand> g_bands;
 uint32_t g_band_count = 0;  // those of g_bands in use this frame (the rest kept for their memory)
 
-// the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its level slices, a
+// the shadow on the ground of the cone (base and body to its narrow top) from a point light: the ground under each of its level slices, a
 // circle of the slice's radius moved away from the light and grown by hl / (hl - y), together. As rows across from the cone's
 // middle along the way from the light, to cut metres from the light at most; shade(point) its shade there
 template <typename Shade>
@@ -483,7 +484,9 @@ void AddBand(uint32_t cone, Vec light, float cut, bool stack, Shade shade) {
     const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
     if (hl <= 0.05f || d < 0.5f) return;
     // the slices: from the ground to the top, or to just under the light (higher ones' shadows go off to the horizon)
-    constexpr int kSlices = 24;
+    // about 2 cm apart: a whole shadow's (within kLampShadowLength) circles then overlap up to the narrow top; at 4 cm its
+    // end broke off as a dot
+    constexpr int kSlices = 64;
     const float top = std::min(kConeTop, hl * 0.97f);
     float centre[kSlices + 1], radius[kSlices + 1], far = 0;
     for (int i = 0; i <= kSlices; i++) {

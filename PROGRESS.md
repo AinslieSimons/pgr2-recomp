@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - cone shadow shape takes the tip in (branch shader-hash-audit)
+- The user asked for it. cones.cpp's cone now reaches 1.376 m, 0.036 m in radius (was 0.976 m and a flat top of 0.109 m):
+  the same straight taper carried on. This replaces the 2026-11-18 blunt-ended shadows, which rested on the first
+  program's vertices alone. It also moves the height a cone is lit at (half its height) and what a cone blocks of a
+  headlight.
+- AddBand's level slices 24 -> 64: with the narrow top, at 34 a shadow's end broke off as a separate dot (seen).
+- Night cone challenge, same input, shadows drawn black by a temporary edit (old, 34 slices, 64) and one normal run: the
+  street lamps' shadows are longer and end in near-points, in one piece at 64 in the frames looked at (the start straight
+  and one frame while driving); ordinary shading looked sound on the start straight.
+- Not checked: the headlight blocking on its own, a replay's far cameras, frame time (64 slices is more CPU work a
+  shadow; not measured), Windows. Not played by the user yet.
+
 ## 2026-11-26 - cone tips take the lamp lights too (branch shader-hash-audit)
 - The user asked to check the cones' other two draws (program CC5ECCF3C367DACB). Their vertices: the tip, 0.976 to 1.376 m
   (radius 0.109 to 0.036), and a flat square at 0.097 m, the base's top. The runtime's translation of both programs has the
