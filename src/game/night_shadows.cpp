@@ -95,7 +95,10 @@ constexpr uint32_t kSetVSConstant = 0x1BFEF0;    // fastcall (ecx register, edx 
 constexpr uint32_t kTextureMatrixRegister = 0x8F;  // the map's texture matrix, 4 registers (0x189C4C)
 constexpr uint32_t kFromTranspose = 0x189C43;    // 0x1892E0's call of D3DXMatrixTranspose returns here
 constexpr uint32_t kFormatDepth = 0x30, kFormatColour = 0x11;  // LIN_D16 (as the map's texture), the map's colour surface
-constexpr uint32_t kBatchArena = 0x78000000, kBatchArenaBytes = 0x06000000;  // the maps' slots, past planar_water.cpp's memory
+// the maps' slots: below full_textures.cpp's memory, where the guest's allocator (from 64 KB up) does not reach. Room for
+// kMaxSlots of 512x512 (129 MB), or 65 of 1024x1024; a slot's memory is committed when it is first used
+constexpr uint32_t kBatchArena = 0x20000000, kBatchArenaBytes = 0x10800000;
+constexpr uint32_t kMaxSlots = 128;
 constexpr float kBatchScale = 1.25f;             // renderer pixels a slot's pixel (up to 1400 across keeps its clear in the batch)
 constexpr uint32_t kRoadList = 0x376DE8;         // 0xBF3F0's own list of gathered road triangles
 
@@ -197,8 +200,8 @@ void DrawMesh(X86Context& ctx, uint32_t car, uint32_t texture_header, const Matr
     kernel::W32(kMapTexture, texture);
 }
 
-// the shadows noted in the pass, drawn after it: slots of the map's size (1024) in kBatchArena, 23 of them; a frame with more
-// lights runs more batches
+// the shadows noted in the pass, drawn after it: slots of the map's size in kBatchArena; a pass with more lights than slots
+// runs more batches (the cars' self shadows then lose the maps drawn over)
 struct Pending {
     uint32_t car, colour;
     float dir[3];
@@ -208,7 +211,7 @@ std::vector<Pending> g_pending;
 std::vector<Slot> g_batch;
 uint32_t g_batch_size = 0, g_batch_bytes = 0;
 bool g_batch_failed = false;
-Matrix g_batch_matrix[64];
+Matrix g_batch_matrix[kMaxSlots];
 
 bool EnsureBatch() {
     if (!g_batch.empty()) return true;
@@ -218,7 +221,7 @@ bool EnsureBatch() {
     if (!g_batch_size) return false;
     // the renderer takes any depth target as 4 bytes a pixel (metal.mm EnsureTarget) and reads that much of it: room for it
     g_batch_bytes = (0x1000 + g_batch_size * g_batch_size * 4 + 0xFFF) & ~0xFFFu;
-    const uint32_t slots = std::min<uint32_t>(kBatchArenaBytes / g_batch_bytes, 64);
+    const uint32_t slots = std::min<uint32_t>(kBatchArenaBytes / g_batch_bytes, kMaxSlots);
     if (!slots) return false;
     g_batch.resize(slots);
     g_upload = mem::AllocSystem(sizeof(Matrix), 16);
@@ -260,7 +263,16 @@ void FlushBatch(X86Context& ctx) {
     const bool cpu = pgr2::cpu_car_shadows;
     pgr2::cpu_car_shadows = false;  // the mesh of each car alone (car_shadows.cpp would add the others')
     g_inner = true;
-    static bool ok[64];
+    static bool ok[kMaxSlots];
+    // how near the passes come to filling the slots
+    static size_t most = 0;
+    static uint32_t counted = 0, over = 0;
+    most = std::max(most, g_pending.size());
+    over += g_pending.size() > g_batch.size();
+    if (++counted == 600) {
+        LOGR("street light shadows: at most %zu maps in a pass (%zu slots), %u of the last 600 over", most, g_batch.size(), over);
+        most = 0, counted = over = 0;
+    }
     pgr2::SelfShadowNightPass();
     for (size_t start = 0; start < g_pending.size(); start += g_batch.size()) {
         const size_t end = std::min(g_pending.size(), start + g_batch.size());

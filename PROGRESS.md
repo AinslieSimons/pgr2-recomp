@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-25 - more room for the night shadow maps (branch car-self-shadow)
+- A pass with more lamp shadows than slots draws over its first maps: the road is fine (drawn in batches), the cars lose
+  those lamps' self shadows. The user asked for more room: 128 slots of 512x512 (was 64, held by the count), or 65 of
+  1024x1024 (was 23, held by the 96 MB). The slots moved from 0x78000000 to 0x20000000 (264 MB of addresses; a slot is
+  committed when first used). New log line every 600 passes: the most maps in a pass, the slots, the passes over.
+- Night replay (muted): the busiest pass took 59 maps, none over 64, so the old count was enough on this recording. At
+  512, and with 1024 forced by a temporary edit, the car draws' match counts are the same as before the change, no error
+  in the log; one screenshot of the two compared by eye, the same. The 9% of car draws with no map are not from slots here.
+- Memory: only a pass past the old counts uses more; not measured.
+- Not checked: a pass over 64 maps, Windows, smoke test. The slot lines will conflict with branch street-shadow-perf.
+
 ## 2026-11-25 - night car self shadows from the street lights' road maps (branch car-self-shadow, Metal)
 - Each car shades itself from every lamp that casts its shadow on the road (the user's choice: as many as the road's). No
   map is drawn for it: it reads the road pass's own (night_shadows.cpp hands each one over with its matrix and darkness).
