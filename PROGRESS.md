@@ -8,8 +8,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   Seen on the night replay: 5 to 10 a car mostly, 14 at most; 16 read at most (the darkest kept).
 - Share of the paint per lamp: darkness / max(sum, 0.5) x 0.7 (PGR2_CAR_SELF_NIGHT="cap ref"), four comparisons a lamp
   (shader PixelKey::self 3, a texture array at slot 24, rows at buffer 5).
-- Timing: the cars' solid paint is mostly drawn before the night pass (172 car or glass draws came after it in the frame
-  looked at), so those read the last frame's maps, carried by the car's world matrix (+0x14, rows to +0x44) and the
+- Timing: much of the cars, their paint among it, is drawn before the night pass; some draws come after it (of the
+  172 after it in the frame looked at, some were cars'). The earlier ones read the last frame's maps, carried by the car's world matrix (+0x14, rows to +0x44) and the
   camera's view; set at 0x117C40's entry. What is drawn after the pass reads the frame's own.
 - Night paint reads texture modes 0x8001 (the cube, no depth map), as much of the city does: told apart by the car
   programs' world rows (B1001641, B1001681, B1001691, B0000631).
