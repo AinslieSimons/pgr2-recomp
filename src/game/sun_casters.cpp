@@ -14,6 +14,7 @@ void InstallSunShadows() {}
 #else
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -43,13 +44,20 @@ constexpr uint32_t kCity = 0x38317C, kNight = 0x49EF6C, kWeather = 0x383184;
 constexpr uint32_t kSunDirection = 0x49EE8C;  // the way its light travels
 constexpr int kScale = 58, kOffset = 59;
 constexpr uint32_t kWaterModes = 0x64621;
-// a mesh at ever new places is moving, or its place is read a little differently each time: its first places only. Known
-// short: a model repeated along a street loses its later places (412 models passed 32 in a demo run), while 4096 filled
-// the layer's 2 million triangles
-constexpr uint32_t kTransformsPerMesh = 32;
+// A prop is a mesh at a place, the place read from the draw's constants a little differently from frame to frame: within
+// kSamePlace it is the same one. It casts once it has been seen there again kSettle seconds on, so what moves (never
+// twice in one place so far apart) stays out; one not seen again within kForget seconds is forgotten
+constexpr float kSamePlace = 0.25f, kCell = 0.5f;
+constexpr double kSettle = 0.5, kForget = 5.0;
 // the map is drawn around a place ahead of the viewer: this far for each unit of zoom (the cotangent of half the view's
 // width; a replay's long lens is near 20), at least and at most so far
 constexpr float kAheadPerZoom = 30.0f, kAheadLeast = 30.0f, kAheadMost = 120.0f;
+// the trees, trunks and leaves, drawn through SetVertexShaderInput with no alpha test (told apart on screen by view 12,
+// 2026-11-26): the game's own tree shade is a layer over the road, so they cast nothing here
+constexpr uint64_t kTreeProgram = 0xEF731346A747B5C1ull;
+// one prop triangle for a kPatch cube, a facing (to about 40 degrees) and a size: copies that got past the rules on
+// places cannot fill the layer
+constexpr float kPatch = 0.15f;
 constexpr float kSteep = 0.7f;  // a held caster's triangle: its normal's |y| below this
 
 void (*g_next_census)(const gpu::State&, uint32_t, uint32_t, uint32_t, const uint8_t*) = nullptr;
@@ -66,9 +74,60 @@ struct {
     double inverse[16] = {};
     float rows[16] = {};
     uint8_t view[64] = {};
-    std::unordered_set<uint64_t> seen;
-    std::unordered_map<uint32_t, uint32_t> transforms;
+    std::unordered_set<uint64_t> seen;  // the city's meshes read
+    struct Prop {
+        uint32_t mesh;
+        float at[3];
+        double first, last;
+        bool cast;
+    };
+    std::unordered_map<uint64_t, std::vector<Prop>> props;  // by mesh and the kCell cube its place is in
+    std::unordered_set<uint64_t> patches;  // the prop triangles held (kPatch)
+    // since the last report
+    uint32_t repeats = 0, added = 0, unplaced = 0, forgotten = 0;
+    double report = 0, swept = 0;
 } g;
+
+uint64_t CellKey(uint32_t mesh, int x, int y, int z) {
+    const int32_t k[4] = {int32_t(mesh), x, y, z};
+    return gpu::Hash(k, sizeof k);
+}
+
+// whether this sight of a prop is the one it starts casting at
+bool Settled(uint32_t mesh, const float at[3], double now) {
+    const int cell[3] = {int(std::floor(at[0] / kCell)), int(std::floor(at[1] / kCell)), int(std::floor(at[2] / kCell))};
+    for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+            for (int z = -1; z <= 1; z++) {
+                auto it = g.props.find(CellKey(mesh, cell[0] + x, cell[1] + y, cell[2] + z));
+                if (it == g.props.end()) continue;
+                for (auto& prop : it->second) {
+                    const float d[3] = {prop.at[0] - at[0], prop.at[1] - at[1], prop.at[2] - at[2]};
+                    if (prop.mesh != mesh || d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > kSamePlace * kSamePlace) continue;
+                    prop.last = now;
+                    if (prop.cast || now - prop.first < kSettle) return false;
+                    return prop.cast = true;
+                }
+            }
+    g.props[CellKey(mesh, cell[0], cell[1], cell[2])].push_back({mesh, {at[0], at[1], at[2]}, now, now, false});
+    return false;
+}
+
+void Tidy(double now) {
+    if (now - g.swept >= kForget) {
+        g.swept = now;
+        for (auto it = g.props.begin(); it != g.props.end();) {
+            g.forgotten += uint32_t(std::erase_if(it->second, [&](const auto& prop) { return !prop.cast && now - prop.last > kForget; }));
+            it = it->second.empty() ? g.props.erase(it) : std::next(it);
+        }
+    }
+    if (now - g.report >= 30) {
+        g.report = now;
+        LOGR("sun shadows: props since the last report: %u started casting, %u forgotten unsettled, %u draws whose place was not read, %u repeated triangles left out",
+             g.added, g.forgotten, g.unplaced, g.repeats);
+        g.added = g.forgotten = g.unplaced = g.repeats = 0;
+    }
+}
 
 // the inverse of the matrix whose rows are the city's c114, c115, c117 (a place to the program's x, y and w) and 0 0 0 1:
 // its last column is the viewer's place, where all three are 0
@@ -92,7 +151,7 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
     const uint8_t* view = &kernel::G<uint8_t>(camera + kCamView);
     if (city) {
         const uint32_t scene = R32(kCity) + 1;
-        if (scene != g.scene) g.scene = scene, g.seen.clear(), g.transforms.clear();
+        if (scene != g.scene) g.scene = scene, g.seen.clear(), g.props.clear(), g.patches.clear();
         gpu::sun::SetScene(scene);
         float rows[16];
         for (int r = 0; r < 4; r++) std::memcpy(rows + r * 4, s.vsc[draw_world::kViewProjection + size_t(r)].data(), 16);
@@ -119,13 +178,16 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
         // a prop: opaque, input bound, its place known against this frame's city draws
         const uint32_t modes = s.rs[gpu::kRsPsTextureModes];
         const bool car = modes == 0x8401 || modes == 0x8421 || modes == 0x8021 || modes == 0x0421;
-        if (!s.input_active || car || !(s.vs_handle & 1) || s.simple[gpu::kMBlendEnable >> 2] || s.simple[gpu::kMAlphaTestEnable >> 2] ||
+        if (!s.input_active || car || !(s.vs_handle & 1) || (s.vs && s.vs->hash == kTreeProgram) || s.simple[gpu::kMBlendEnable >> 2] || s.simple[gpu::kMAlphaTestEnable >> 2] ||
             !s.simple[gpu::kMZWriteEnable >> 2] || !g.have || std::memcmp(g.view, view, 64))
             return;
     }
     if (prim < 5 || !g.scene) return;
     float world[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-    if (!city && !draw_world::ObjectWorld(s, g.inverse, world)) return;
+    if (!city && !draw_world::ObjectWorld(s, g.inverse, world)) {
+        g.unplaced++;
+        return;
+    }
 
     const auto& streams = s.input_active ? s.input_streams : s.streams;
     struct {
@@ -134,15 +196,16 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
     for (int i = 0; i < 3; i++) mesh.data[i] = streams[size_t(i)].vb ? R32(streams[size_t(i)].vb + 4) : 0;
     mesh.indices = indices ? uint32_t(indices - kernel::g_base) : 0;
     mesh.count = count, mesh.base = s.base_vertex, mesh.prim = prim, mesh.start = indices ? 0 : start, mesh.vs = s.vs_handle;
-    // the same mesh at the same place once: to 10 cm, and a hundredth in the turn and scale
-    struct {
-        uint32_t key;
-        int32_t at[12];
-    } place{};
-    place.key = uint32_t(gpu::Hash(&mesh, sizeof mesh));
-    for (int i = 0; i < 12; i++) place.at[i] = int32_t(std::lround(world[i] * (i % 4 == 3 ? 10.0f : 100.0f)));
-    if (!g.seen.insert(gpu::Hash(&place, sizeof place)).second) return;
-    if (!city && ++g.transforms[place.key] > kTransformsPerMesh) return;
+    const uint32_t key = uint32_t(gpu::Hash(&mesh, sizeof mesh));
+    if (city) {
+        if (!g.seen.insert(key).second) return;  // in the world already: once
+    } else {
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        Tidy(now);
+        const float at[3] = {world[3], world[7], world[11]};
+        if (!Settled(key, at, now)) return;
+        g.added++;
+    }
 
     static std::vector<float> xyz, out;
     xyz.clear(), out.clear();
@@ -157,6 +220,26 @@ void Collect(const gpu::State& s, uint32_t prim, uint32_t start, uint32_t count,
         const float n[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
         const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
         if (!(len > 1e-6f) || (city && std::fabs(n[1]) > kSteep * len)) continue;  // strip joins, and the ground
+        if (!city) {
+            float longest = 0;
+            for (int k = 0; k < 3; k++) {
+                float d2 = 0;
+                for (int r = 0; r < 3; r++) d2 += (v[(k + 1) % 3 * 3 + r] - v[k * 3 + r]) * (v[(k + 1) % 3 * 3 + r] - v[k * 3 + r]);
+                longest = std::max(longest, d2);
+            }
+            // either winding is the one face
+            const float way = n[0] + n[1] * 1.01f + n[2] * 1.02f < 0 ? -1.5f / len : 1.5f / len;
+            int32_t patch[7];
+            for (int r = 0; r < 3; r++) {
+                patch[r] = int32_t(std::lround((v[r] + v[3 + r] + v[6 + r]) / 3 / kPatch));
+                patch[3 + r] = int32_t(std::lround(n[r] * way));
+            }
+            patch[6] = int32_t(std::lround(std::sqrt(longest) / (2 * kPatch)));
+            if (!g.patches.insert(gpu::Hash(patch, sizeof patch)).second) {
+                g.repeats++;
+                continue;
+            }
+        }
         out.insert(out.end(), v, v + 9);
     }
     if (!out.empty()) gpu::sun::AddCasters(g.scene, city ? gpu::sun::kHeld : gpu::sun::kNew, out.data(), out.size());

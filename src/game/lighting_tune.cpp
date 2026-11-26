@@ -4,7 +4,8 @@
 //   view       0 normal; on the city's draws alone: 1 the baked occlusion, 2 the game's baked vertex colour, 3 to 6
 //              texture stage 0 to 3 alone (magenta: none), 7 the vertex alpha; 8 every blended 3D draw left out; 9 the new sun shadows' terms (blue added, red held),
 //              10 the place each pixel's shadow is looked up at (1 m stripes, height as red),
-//              11 the new casters' shadows alone, whatever the held ones do
+//              11 the new casters' shadows alone, whatever the held ones do;
+//              12 each kind of 3D draw in a flat colour, listed in the log ("draw pick")
 //   sun           the new sun shadows' strength, percent (0 off, as without the file; src/game/sun_casters.cpp)
 //   sun_shade     "r g b": the colour in their shade over lit, 0 to 1
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
@@ -82,13 +83,13 @@ void Watch(std::filesystem::path path) {
                 continue;
             }
             const long value = std::strtol(line.c_str() + eq + 1, nullptr, 0);
-            if (name == "view") view = uint32_t(std::clamp(value, 0L, 11L));
+            if (name == "view") view = uint32_t(std::clamp(value, 0L, 12L));
             else if (name == "sun") sun = std::clamp(value, 0L, 100L);
             else if (name == "baked_ao") ao = float(std::clamp(value, 0L, 100L)) / 100.0f;
             else LOGR("pgr2: lighting tune: no setting named '%s'", name.c_str());
         }
         for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = hide[i];
-        SetSun(float(sun) / 100.0f, shade, view >= 9 ? view - 8 : 0u);
+        SetSun(float(sun) / 100.0f, shade, view >= 9 && view <= 11 ? view - 8 : 0u);
         gpu::ao::g_view = view, gpu::ao::g_strength = ao;
         LOGR("pgr2: lighting tune: view %u, baked_ao %.0f%%, sun %ld%%", view, ao * 100.0f, sun);
     }
