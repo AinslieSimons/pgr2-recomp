@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - guard rails near black: drawn from both sides, baked on one (branch global-lighting; not in main)
+The reporter: AO on and off, a sunlit crash barrier very dark with it on; otherwise happy, and no hitching at 60.
+Their screenshots: AO takes the beam to 0.3 to 0.6 of its brightness, the road beside it to 0.8 to 0.9.
+- **Cause:** the city's W beams are single sheets drawn with no culling. Such a mesh was baked on the side facing the
+  camera at its first draw, judged per triangle; two barrier meshes looked at in the Chicago bake were first seen from
+  far off (one about 400 m) and all their triangles took the far side. Seen from the other side, the sky facing ridges
+  showed the values of the ground facing backs (medians 26 to 62 of 255; the side they should show traced 130 to 168).
+  In a demo view of the occlusion alone it was a black line along the top and rows of dark dots.
+- **Fix:** those meshes bake both sides (a flag in the record's triangle count; two entries a triangle in the buffer)
+  and the shader picks by front_facing. 30,289 triangles in Chicago; the file 289 to 296 MB, 577 s to bake.
+- **Checked:** the same demo frame (read 10200, occlusion alone) before and after: line and dots gone, ridges light.
+  Live baking too (to read 11300, from the earlier caches): rails on both sides of the road clean; the three caches it
+  wrote read whole, no two sided mesh left with one side. The reporter's own spot was not reproduced.
+- Seen, not changed: rails are still darker with AO than without (the ground hides part of their sky, and the bake
+  has no light bouncing off it), and AO darkens sunlit surfaces as much as shaded ones. In the reporter's screenshots
+  the traffic light's lamps are dimmed too.
+Next: the reporter's look at the barrier.
+
 ## 2026-11-27 - the best bake chosen by measurement, and room for it (branch global-lighting; not in main)
 The reporter: pre-baked Chicago works; disk is no concern, wants the best there is; memory limits may go up (48 GB
 machine; with less, AO off).

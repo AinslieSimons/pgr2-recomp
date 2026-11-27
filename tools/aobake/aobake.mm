@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         for (auto& [content, m] : ordered) {
             every.emplace_back(m, uint32_t(xyz.size() / 9));
             xyz.insert(xyz.end(), m->xyz.begin(), m->xyz.end());
-            for (size_t i = 0; i + 9 <= m->xyz.size(); i += 9) sides.push_back(!m->facing ? 0 : Turned(*m, &m->xyz[i]) ? -1 : 1);
+            sides.insert(sides.end(), TrianglesOf(*m), int8_t(!m->facing ? 0 : Turned(*m) ? -1 : 1));
         }
         const size_t triangles = sides.size();
         std::printf("%zu meshes (%zu repeats left out), %zu triangles; %.2f m up to %u steps, %u rays, keeping within %.1f rms and %.0f at most\n",
@@ -163,10 +163,12 @@ int main(int argc, char** argv) {
 
         std::vector<std::pair<uint64_t, const Mesh*>> out;
         std::map<int, size_t> steps;
+        size_t grids = 0;
         for (auto& [content, m] : ordered) {
             m->baked_with = uint32_t(triangles);
             out.emplace_back(content, m);
             for (uint8_t n : m->grid) steps[n]++;
+            grids += m->grid.size();
         }
         Write(files[0], kMagicWhole, kFormat, out, true);
         std::error_code ec;
@@ -177,11 +179,11 @@ int main(int argc, char** argv) {
         }
         std::printf("%zu samples traced (%.1f%% buried), %zu values kept, %.0f MB, %.0f s\n", stats.points,
                     stats.points ? 100.0 * double(stats.buried) / double(stats.points) : 0.0, stats.values, double(size) / 1e6, Seconds(t0));
-        std::printf("steps kept (triangles):");
+        std::printf("%zu triangles are seen from both sides and baked on each\nsteps kept (sides of triangles):", grids - triangles);
         for (auto& [n, c] : steps) std::printf(" %d:%zu", n, c);
-        std::printf("\nthe game holds %.0f%% of %zu triangles and %.0f%% of %zu values%s\n", 100.0 * double(triangles) / double(kTriCapacity),
+        std::printf("\nthe game holds %.0f%% of %zu triangles and %.0f%% of %zu values%s\n", 100.0 * double(grids) / double(kTriCapacity),
                     kTriCapacity, 100.0 * double(stats.values) / double(kValCapacity), kValCapacity,
-                    triangles > kTriCapacity || stats.values > kValCapacity ? ": TOO MUCH, some would go without" : "");
+                    grids > kTriCapacity || stats.values > kValCapacity ? ": TOO MUCH, some would go without" : "");
         return 0;
     }
 }

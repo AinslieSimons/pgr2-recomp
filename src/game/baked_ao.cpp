@@ -167,14 +167,12 @@ bool CityDraw(const gpu::State& s) {
 
 namespace {
 
-// gpu::ao::g_facing for the city: its draws are one sided (D3DRS_CULLMODE), and which way their front winds on screen,
-// with the handedness of the camera, says which way it faces in the world
-int CityFacing(const gpu::State& s, float viewer[3]) {
+// by the draw's camera: where it sees from (viewer), and how a triangle seen from the side its cross(b - a, c - a)
+// points to winds on screen (+1 clockwise, -1 counter clockwise, 0 not known), which goes by the camera's handedness
+int CrossWinding(const gpu::State& s, float viewer[3]) {
     double back[16];
     if (!draw_world::LensInverse(s, back)) return 0;
     for (int i = 0; i < 3; i++) viewer[i] = float(back[i * 4 + 3]);
-    const uint32_t cull = s.rs[gpu::kRsCullMode];  // D3DCULL: 0 none, 0x900 clockwise culled, 0x901 counter clockwise
-    if (cull != 0x900 && cull != 0x901) return 0;
     // a test triangle ten units ahead, its cross(b - a, c - a) pointing away from the viewer, and how it winds on screen
     const auto& w_row = s.vsc[draw_world::kViewProjection + 3];
     const auto& x_row = s.vsc[draw_world::kViewProjection];
@@ -207,9 +205,22 @@ int CityFacing(const gpu::State& s, float viewer[3]) {
     // y down the screen: a positive area winds clockwise to the eye
     const bool seen_clockwise = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1]) - (at[1][1] - at[0][1]) * (at[2][0] - at[0][0]) > 0;
     // from the side cross() points to, that is the other way about
-    const bool cross_side_clockwise = !seen_clockwise;
+    return seen_clockwise ? -1 : 1;
+}
+
+// gpu::ao::g_facing for the city: most of its draws are one sided (D3DRS_CULLMODE), and which way their front winds on
+// screen says which way they face. Guard rails are sheets drawn from both sides
+int CityFacing(const gpu::State& s, float viewer[3]) {
+    const int winding = CrossWinding(s, viewer);
+    const uint32_t cull = s.rs[gpu::kRsCullMode];  // D3DCULL: 0 none, 0x900 clockwise culled, 0x901 counter clockwise
+    if (!winding || (cull != 0x900 && cull != 0x901)) return 0;
     const bool front_clockwise = cull == 0x901;
-    return cross_side_clockwise == front_clockwise ? 1 : -1;
+    return (winding > 0) == front_clockwise ? 1 : -1;
+}
+
+bool CityCrossClockwise(const gpu::State& s) {
+    float viewer[3];
+    return CrossWinding(s, viewer) > 0;
 }
 
 }  // namespace
@@ -222,6 +233,7 @@ void SetBakedAo(uint32_t percent) {
 void InstallBakedAo() {
     gpu::ao::g_eligible = CityDraw;
     gpu::ao::g_facing = CityFacing;
+    gpu::ao::g_cross_clockwise = CityCrossClockwise;
     gpu::ao::g_prop = PropDraw;
     SetBakedAo(baked_ao);
 }

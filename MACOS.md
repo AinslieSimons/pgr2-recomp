@@ -131,10 +131,12 @@ a few seconds later.
 - **The bake.** Every new mesh's triangles go into the scene; at 20,000 new triangles, or 3 seconds, a background
   thread builds an acceleration structure of all the scene's triangles and bakes the new ones: a grid of points on
   each triangle (one every 25 cm along its longest edge, at most 16), 128 cosine-weighted rays 8 m long, in command
-  buffers of about a millisecond. Each triangle is baked on the side the camera was on when its mesh was first drawn
-  (the camera, c[126], is kept with the mesh): the city is wound either way (roads face down, barriers out; about a
-  fifth of triangles are seen from behind their winding) and every face on screen reports front facing, so the screen
-  cannot tell. A hit on a surface within about 18 degrees of parallel and 25 cm of the point's plane is not counted:
+  buffers of about a millisecond. A one sided draw's triangles are baked on the side its cull mode and winding show
+  (`g_facing`). **A draw without culling (guard rails are such sheets) is baked on both sides**, two grids a triangle,
+  and the pixel shader takes the side the pixel shows (`front_facing`, with how the draw's camera winds the side
+  cross() points to, `g_cross_clockwise`). Until 2026-11-27 it took the side facing the camera at first sight, which
+  for a long mesh first drawn from far off was often the other one: rails came out near black on their upper ridges.
+  A cache holding such a mesh with one side bakes it again; a `.pre` made before needs baking again. A hit on a surface within about 18 degrees of parallel and 25 cm of the point's plane is not counted:
   roads are laid in overlapping layers. A city's file is about 25 to 80 MB. A later run bakes again what was baked
   against fewer than four fifths of the triangles the scene has since shown, and rewrites the file once half of it is
   superseded.
