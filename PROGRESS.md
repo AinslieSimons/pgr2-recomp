@@ -2,6 +2,27 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - the best bake chosen by measurement, and room for it (branch global-lighting; not in main)
+The reporter: pre-baked Chicago works; disk is no concern, wants the best there is; memory limits may go up (48 GB
+machine; with less, AO off).
+- Their session on the first .pre: about 21,000 draws found theirs, 1,092 world and 893 prop meshes missing (kept and
+  baked in now: 19,245 meshes, 1.58M triangles). Its long pauses in the log were shader and pipeline builds.
+- Three settings, Chicago: A (0.25 m, 64 steps, 256 rays, keep 2/10) 151 MB, 111 s; **B (0.25, 128, 512, 1/6) 289 MB,
+  229M values, 560 s;** C (0.125, 128, 512, 1/6) 525 MB, 466M values, 1,090 s. Same points for all, buried ones left
+  out (the earlier table here counted them, and made A's worst look worse), error of 255 against 1,024 rays:
+  | 200 shaded points | as the game baked | A | B | C |
+  | walls over 30 m2: mean, 99th, over 20 | 9.20, 156, 8.5% | 1.23, 6.9, 0% | 0.74, 4.0, 0% | 0.78, 4.0, 0% |
+  | 0.5 to 30 m2: mean, 99th, over 20 | 7.11, 117, 6.5% | 1.83, 12.2, 0.5% | 0.85, 3.2, 0% | 0.89, 3.9, 0% |
+  Points near edges are not in these. **B is aobake's default**; a finer spacing than 0.25 m gained nothing.
+- The game's buffers: 16M triangles and 1.5 GB of values (were 4M, 128 MB), made only when a scene draws with AO on.
+- Demos to read 9820, XBE_PERF=1, one run each, replays at 30 a second, third city on the B Chicago (229M values,
+  loaded in 88 ms; 77 props missing, no world mesh): against AO off, GPU mean 14.92 / 14.32 ms, 95th 26.0 / 26.5; frame
+  work mean 6.58 / 6.39. Frames over 40 ms 32 / 50 and over 100 ms 5 / 4: the one more is where the large file's city
+  begins (133 ms). **Memory: GPU 2,544 / 895 MB, process 4,289 / 2,380 MB** (most of it the buffers made whole, and
+  the meshes kept in memory too; could be cut). 60 a second racing not measured.
+- Also found: another session's test game running held this one's runs off; they were queued behind it.
+Next: the reporter's Chicago; whole track coverage still wants a way to drive or film a course.
+
 ## 2026-11-27 - AO baked beforehand, outside the game; Chicago the first (branch global-lighting; not in main)
 Asked: AO ready before a race, no stutters, no fade in, for every track if it can be; and more quality.
 - **Core split out** (sdk gpu/ao_bake.{h,mm}): the renderer and the new tools/aobake run the same kernel.

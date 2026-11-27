@@ -6,10 +6,11 @@
 //
 //   aobake [options] out.pre in.bin [in.bin ..]
 //     --texel M      metres a step along a triangle's longest edge (0.25)
-//     --cap N        the most steps a triangle is sampled at, 1 to 128 (64)
-//     --rays N       rays a sample (256)
-//     --keep-rms V   a triangle keeps the fewest steps that stay within this of its samples (root mean square, of 255; 2)
-//     --keep-max V   and within this at every sample (10). --keep-rms 0 keeps every sample
+//     --cap N        the most steps a triangle is sampled at, 1 to 128 (128)
+//     --rays N       rays a sample (512)
+//     --keep-rms V   a triangle keeps the fewest steps that stay within this of its samples (root mean square, of 255; 1)
+//     --keep-max V   and within this at every sample (6). --keep-rms 0 keeps every sample
+// The defaults are the best measured on Chicago (2026-11-27, PROGRESS.md): a finer --texel gained nothing
 #import <Metal/Metal.h>
 
 #include <algorithm>
@@ -54,7 +55,7 @@ size_t SamplesAbout(const Mesh& m, const Settings& how) {
 int main(int argc, char** argv) {
     @autoreleasepool {
         Settings how;
-        how.texel = 0.25f, how.cap = 64, how.rays = 256, how.keep_rms = 2, how.keep_max = 10, how.pause_us = 0;
+        how.texel = 0.25f, how.cap = 128, how.rays = 512, how.keep_rms = 1, how.keep_max = 6, how.pause_us = 0;
         std::vector<std::string> files;
         for (int i = 1; i < argc; i++) {
             const std::string a = argv[i];
