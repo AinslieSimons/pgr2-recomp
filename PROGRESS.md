@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - the corner order fix seen at the reporter's building (branch global-lighting; not in main)
+Chicago, parked, AO alone, stored (60 fps) and 64 rays a pixel (1 fps), the reporter's screenshots: **the hard-edged
+wedges are gone in both,** and by eye the two match closely. Left in the stored one only: soft diagonal mottling on the
+large flat panels. Either the grid's spacing there (16 steps) or each grid point's own turn of the 128 rays, spread over
+metres: not told apart. Barcelona's facade not rechecked.
+Next: tell those two apart and clean the mottling.
+
 ## 2026-11-26 - AO's triangles: found; odd strip triangles read their grid by the wrong corners (global-lighting)
 View 13 at the reporter's Chicago building: the walls with the wedges are flat and face one way. So the lookup.
 - **Measured** with a small program of its own (one strip drawn off screen, each barycentric matched to a vertex, M4
