@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - AO's white seams in inside corners: samples on the edge see past the next surface (global-lighting)
+Reporter: thin white lines down the recesses' inside corners (stored, fainter per pixel); in the same shots a pale band
+along the walls' feet in the stored one.
+- Chicago's cache, offline: 71,564 edge samples read 60 or more (of 255) brighter than the sample one step in. 80 of
+  them traced again: **at their own place 98% come within 30 of the stored value** (not stale); medians stored 201, one
+  step in 92, again on the edge 192, **5 cm in 107** (25 cm in 108). 88% get 40 or more darker 5 cm in. A point on the
+  edge lies in the neighbouring surface's plane and its rays pass it by. How many of all edge samples this is of the
+  other kinds was not looked at.
+- Fix: bake points at least 5 cm from every edge (inset_weights; at most 0.3 of the way across a small triangle), format
+  6, so cities bake again. Rays from pixels the same, which also brings back places MSAA puts outside the triangle; the
+  grid's read now keeps its weights from going below 0.
+- **Not yet seen in the game** (it was running). The bake shader compiles on its own. A real gap between two surfaces
+  would still show light. Next: demo, then the reporter's corners.
+
 ## 2026-11-26 - the corner order fix seen at the reporter's building (branch global-lighting; not in main)
 Chicago, parked, AO alone, stored (60 fps) and 64 rays a pixel (1 fps), the reporter's screenshots: **the hard-edged
 wedges are gone in both,** and by eye the two match closely. Left in the stored one only: soft diagonal mottling on the
