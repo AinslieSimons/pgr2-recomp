@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - ao_rays no longer needs baked_ao above 0 (branch global-lighting; not in main)
+The reporter's white per-pixel shot (view 1, 1 fps, Chicago) had baked_ao = 0, read as "the stored grid off": it was the
+rays' strength too, so they were traced and drawn at none. Now ao_rays above 0 with baked_ao 0 draws at full strength
+(any other baked_ao still sets it). Demo, read 3328 with that file and 16 rays: grain and shading show, no shader
+errors. The wedges are still untested.
+
 ## 2026-11-26 - turning ao_rays on first stalls the game while shaders compile (branch global-lighting)
 Report: froze on view 1, ao_rays 8. The log shows no crash (the window was closed later, exit 0): the per-pixel shader
 variants compile on the render thread as draws first want them, about 0.5 s each; the stalls of 32 to 62 s add up to

@@ -13,7 +13,8 @@
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
 //   baked_ao   the baked occlusion's strength, percent (0 off)
 //   ao_rays    experiment: above 0 (to 128), each pixel traces that many rays for its occlusion in place of the stored
-//              grid (gpu/baked_ao.h). Grainy with few, slow with many; baked_ao still sets the strength
+//              grid (gpu/baked_ao.h). Grainy with few, slow with many. baked_ao sets the strength of these too, but at 0
+//              the rays still show, at full strength: ao_rays 0 is what turns them off
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -87,10 +88,13 @@ std::vector<std::string> g_plain;
 std::vector<std::pair<unsigned long long, std::string>> g_at;
 unsigned long long g_read = 0;
 
+// the occlusion's strength: baked_ao's, but 0 there reads as "the stored grid off", so it does not hide the rays
+float Strength(const Values& v) { return v.ao_rays && v.ao <= 0 ? 1.0f : v.ao; }
+
 void Apply(const Values& v) {
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
-    gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao, gpu::ao::g_pixel_rays = v.ao_rays;
+    gpu::ao::g_view = v.view, gpu::ao::g_strength = Strength(v), gpu::ao::g_pixel_rays = v.ao_rays;
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones
@@ -104,7 +108,7 @@ void Settle(bool say) {
         else Set(v, line);
     }
     Apply(v);
-    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, ao_rays %u, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f,
+    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, ao_rays %u, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, Strength(v) * 100.0f,
                   v.ao_rays, v.sun);
 }
 
