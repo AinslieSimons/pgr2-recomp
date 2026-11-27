@@ -7,7 +7,8 @@
 //              texture stage 0 to 3 alone (magenta: none), 7 the vertex alpha; 8 every blended 3D draw left out; 9 the new sun shadows' terms (blue added, red held),
 //              10 the place each pixel's shadow is looked up at (1 m stripes, height as red),
 //              11 the new casters' shadows alone, whatever the held ones do;
-//              12 each kind of 3D draw in a flat colour, listed in the log ("draw pick")
+//              12 each kind of 3D draw in a flat colour, listed in the log ("draw pick"),
+//              13 each city triangle coloured by the way the bake takes it to face; the camera logged on entering
 //   sun           the new sun shadows' strength, percent (0 off, as without the file; src/game/sun_casters.cpp)
 //   sun_shade     "r g b": the colour in their shade over lit, 0 to 1
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
@@ -73,7 +74,7 @@ void Set(Values& v, const std::string& line) {
         return;
     }
     const long value = std::strtol(text, nullptr, 0);
-    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 12L));
+    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 13L));
     else if (name == "ao_rays") v.ao_rays = uint32_t(std::clamp(value, 0L, 128L));
     else if (name == "sun") v.sun = std::clamp(value, 0L, 100L);
     else if (name == "baked_ao") v.ao = float(std::clamp(value, 0L, 100L)) / 100.0f;
@@ -92,9 +93,13 @@ unsigned long long g_read = 0;
 float Strength(const Values& v) { return v.ao_rays && v.ao <= 0 ? 1.0f : v.ao; }
 
 void Apply(const Values& v) {
+    // view 13's colours come with the per pixel variant; entering it also logs the camera
+    static uint32_t last_view = 0;
+    if (v.view == 13 && last_view != 13) gpu::ao::g_want_camera = true;
+    last_view = v.view;
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
-    gpu::ao::g_view = v.view, gpu::ao::g_strength = Strength(v), gpu::ao::g_pixel_rays = v.ao_rays;
+    gpu::ao::g_view = v.view, gpu::ao::g_strength = Strength(v), gpu::ao::g_pixel_rays = v.view == 13 ? std::max(v.ao_rays, 1u) : v.ao_rays;
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones

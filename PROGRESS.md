@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - AO's triangles show per pixel too: not the grid; view 13 to look further (branch global-lighting)
+Reporter, parked at a Chicago building (AO alone, per pixel at 1 fps against the stored grid): the same hard-edged
+triangles in both, per pixel's gradients finer. **The grid's spacing is not their cause** (the earlier suspicion was
+wrong, at least for this building). What both share: the geometry traced and the facing.
+- Chicago's cache (11,098 meshes, 653,592 triangles), offline: from 2,400 points on 600 walls over 20 m2, a surface
+  within 1 m straight ahead for 1.2% (copies lying over walls are rare citywide; one building not ruled out). Of
+  50,247 edges between wall triangles over 2 m2, 77% flat, 4% tilted 0.5 to 30 degrees (folds); gentle pairs facing
+  opposite ways 2.5%. None of it says what this building is.
+- Added view 13: each city triangle coloured by the way it is taken to face; entering it logs the camera ("pgr2: view
+  camera": c114 to c117, c58, c59), to rebuild the view from the cache. Demo: ground reads up, the rail banded.
+Next: the building in view 13 with its camera logged.
+
 ## 2026-11-26 - ao_rays no longer needs baked_ao above 0 (branch global-lighting; not in main)
 The reporter's white per-pixel shot (view 1, 1 fps, Chicago) had baked_ao = 0, read as "the stored grid off": it was the
 rays' strength too, so they were traced and drawn at none. Now ao_rays above 0 with baked_ao 0 draws at full strength

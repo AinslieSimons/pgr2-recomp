@@ -16,6 +16,7 @@
 
 namespace pgr2 {
 extern uint32_t baked_ao;
+bool MainView(const gpu::State& s);  // src/game/car_reflections.cpp
 
 namespace {
 constexpr uint32_t kCamera = 0x3CD804;  // the camera being drawn (src/game/draw_filter.cpp)
@@ -45,6 +46,13 @@ bool CityDraw(const gpu::State& s) {
         if (told.insert(s.vs_handle).second) LOGR("pgr2: baked ao: city program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)s.vs->hash);
     }
     gpu::ao::g_scene.store(kernel::R32(kCity) + 1, std::memory_order_relaxed);
+    if (gpu::ao::g_want_camera.load(std::memory_order_relaxed) && MainView(s) && gpu::ao::g_want_camera.exchange(false)) {
+        // the clip rows and the screen scale and offset (src/game/draw_world.h)
+        const int rows[6] = {114, 115, 116, 117, 58, 59};
+        for (int r : rows)
+            LOGR("pgr2: view camera, city %u: c%d %.9g %.9g %.9g %.9g", kernel::R32(kCity) + 1, r, s.vsc[r][0], s.vsc[r][1], s.vsc[r][2],
+                 s.vsc[r][3]);
+    }
     return true;
 }
 }  // namespace
