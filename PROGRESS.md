@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - AO's wedges: a finer grid by brute force does not fit (branch global-lighting)
+Report (Barcelona, AO 100 against 0): hard-edged dark wedges on a facade, pale and dark triangles up a corner.
+- **Likely cause, not shown:** a triangle's grid stops at 16 steps along its longest edge. In the play copy's cache for
+  the city then being played, 93% of wall area is on edges over 4 m and 81% is sampled more than 0.6 m apart. A sample
+  behind a balcony or pillar would spread its dark over metres of wall.
+- XBE_AO_TEXEL and XBE_AO_CAP set the grid now (defaults unchanged: 0.25 m, 16).
+- Demo runs, cap 16 against 128: 111 million points and 23 s of baking against 1,326 million and 199 s; cache 171 MB
+  against 1.3 GB. A city then wants more values than the buffer's 128 million (256 million in the test), and the shots
+  at cap 128 lack AO over much of the picture (buffer full or bake behind: not told apart). **So no verdict on the
+  wedges,** and cap 128 is no option as the grid is built now (values grow with the longest edge squared, however thin
+  the triangle).
+Next, to be chosen: per-pixel ray-traced AO as a debug reference (asked about), or grids with their own step count
+along each side.
+
 ## 2026-11-26 - cost of the fixed AO and the sun shadows (branch global-lighting)
 Demo runs to read 9820 (XBE_PERF=1), one run each, M4 Pro, replays paced at 30 a second, about 8,685 race frames.
 AO bakes kept in XBE_AO_DIR after a warm-up run. Mean / 95th percentile, ms a frame:
