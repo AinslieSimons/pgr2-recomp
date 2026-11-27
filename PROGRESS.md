@@ -11,7 +11,10 @@ View 13 at the reporter's Chicago building: the walls with the wedges are flat a
   tried (XBE_AO_FLIP=1, xy swapped) was wrong too. The old default put each odd triangle's shading in the wrong places.
 - Fixed in shaders.cpp (bakedao_weights); XBE_AO_FLIP is gone. **The stored bakes are right and stay.**
 - View 14 (added on the way): where the lookup takes each pixel to be, as 1 m lines; broken across triangles if wrong.
-- **Not yet seen in the game:** it was running. Next: view 14 and AO alone in a demo, then the building.
+- Demo, read 6948, after the fix: view 14's lines run unbroken over the road's triangles (the rail's zigzags are its
+  ribbed profile cutting the planes), AO alone shows no wedges there, no shader errors. No before and after of one
+  frame: read 6948 is not the frame the 2026-11-26 per pixel runs had (those ran with XBE_PERF=1; cause not looked at).
+  Next: the reporter's building.
 
 ## 2026-11-26 - AO's triangles show per pixel too: not the grid; view 13 to look further (branch global-lighting)
 Reporter, parked at a Chicago building (AO alone, per pixel at 1 fps against the stored grid): the same hard-edged
