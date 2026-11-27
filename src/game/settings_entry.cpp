@@ -35,7 +35,7 @@ namespace pgr2 {
 extern bool skip_intro, dlc, hide_hud;
 extern uint32_t race_fps;
 void RaiseFrameCap();
-extern uint32_t fov_percent, draw_distance_percent, car_detail;
+extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes;
@@ -94,7 +94,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -175,6 +175,10 @@ const std::vector<Row> kPicture = {
 };
 
 const std::vector<Row> kDetail = {
+    {u"Object Distance", u"How far away posts, signs and other trackside objects appear. May cost frame rate.",
+     [] { return Choices{u"Console", u"150%", u"200%", u"300%", u"400%"}; },
+     [] { return Nearest(kObjects, object_distance_percent); },
+     [](uint32_t i) { object_distance_percent = kObjects[i]; }},
     {u"Car Detail", u"How far other cars keep their full shape.",
      [] { return Choices{u"Console", u"High", u"Highest"}; },
      [] { return std::min<uint32_t>(car_detail, 2); },

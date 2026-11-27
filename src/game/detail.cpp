@@ -1,4 +1,8 @@
-// Car and mirror detail, more than the console's. The numbers are in FINDINGS.md, "Level of detail".
+// Object distance, and car and mirror detail, more than the console's. The numbers are in FINDINGS.md, "Level of detail".
+// Placed objects (posts, signs and other props): the city pak gives each model a draw distance in metres (model +0x12, 75 for
+// most of the smallest), which the city's walk (0x11A390) multiplies by cam +0x20 at 0x11A543 and cuts at, with no fade. The
+// viewer's modes 1 and 2 (the PGR 2 Demos' cameras are 2) and trees take no cut. Its queue for ordinary props holds 1000 and
+// drops the rest.
 // A car's level (car +0x15D0, written by 0x3215D for each camera, read as it is drawn by 0x23020) picks one of up to 10 index
 // sets over the same vertices, so a lower level costs triangles but no draws. It grows with distance / (viewport width x the
 // float 0x2919C8), plus a term for the cars in view. The mirror's camera is 200 wide against the main view's 640, sees 500 against
@@ -19,6 +23,7 @@
 X86_EXTERN_FUNC(__imp__sub_00049780);
 
 namespace pgr2 {
+extern uint32_t object_distance_percent;  // how far placed objects are drawn, percent of the console's
 extern uint32_t car_detail;  // 0 the console's, 1 high (detail falls 4 times as slowly), 2 highest (always level 0)
 extern bool mirror_detail;   // the mirror sees and draws as the main view does
 extern bool tree_detail;     // trees at full detail at any distance
@@ -28,7 +33,7 @@ using kernel::G;
 using kernel::R32;
 
 constexpr uint32_t kCamera = 0x3CD804, kSizeFactor = 0x2919C8, kMirrorFar = 0x291A08, kRaceFar = 0x49DFDC;
-constexpr uint32_t kCamKind = 0x40, kCamRange = 0x20, kCamFactor = 0x24, kCarLevel = 0x15D0, kMirror = 1;
+constexpr uint32_t kCamKind = 0x40, kCamRange = 0x20, kCamFactor = 0x24, kCarLevel = 0x15D0, kMain = 0, kMirror = 1;
 constexpr float kConsoleSize = 11, kHighSize = 44, kFullPoints = 400;
 constexpr uint32_t kTreeLevels = 0x2DF324;
 constexpr double kMirrorTreeScale = 8;  // a mirror tree's size on screen times this (see sub_00049780 below)
@@ -47,6 +52,7 @@ bool Active() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - first).count() >= after;
 }
 uint32_t CarDetail() { return Active() ? car_detail : 0; }
+float ObjectScale() { return Active() ? float(std::clamp<uint32_t>(object_distance_percent, 100, 400)) / 100.0f : 1.0f; }
 bool MirrorDetail() { return Active() && mirror_detail; }
 }  // namespace
 
@@ -74,8 +80,11 @@ void MirrorFarBefore(uint32_t cam) {
     written = MirrorDetail() ? Float(kRaceFar) : console;
     PutFloat(kMirrorFar, written);
 }
-void MirrorRangeAfter(uint32_t cam) {
-    if (R32(cam + kCamKind) == kMirror && MirrorDetail()) PutFloat(cam + kCamRange, Float(cam + kCamFactor));
+void RangeAfter(uint32_t cam) {
+    const uint32_t kind = R32(cam + kCamKind);
+    if (kind == kMirror && MirrorDetail()) PutFloat(cam + kCamRange, Float(cam + kCamFactor));
+    // the main view's placed objects (object distance): the setup has just written cam +0x20 afresh, so this does not build up
+    if (kind == kMain) PutFloat(cam + kCamRange, Float(cam + kCamRange) * ObjectScale());
 }
 }  // namespace pgr2
 

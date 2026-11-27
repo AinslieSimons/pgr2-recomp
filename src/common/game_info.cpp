@@ -12,7 +12,7 @@ void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
 extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting;
-extern uint32_t fov_percent, draw_distance_percent, car_detail;
+extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
@@ -55,6 +55,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_HIDE_HUD"); e && *e == '1') pgr2::hide_hud = true;
     if (const char* e = std::getenv("PGR2_FOV")) pgr2::fov_percent = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DRAW")) pgr2::draw_distance_percent = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_OBJECT_DISTANCE")) pgr2::object_distance_percent = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_DETAIL")) pgr2::car_detail = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_MIRROR_DETAIL"); e) pgr2::mirror_detail = *e == '1';
     if (const char* e = std::getenv("PGR2_FULL_TEXTURES"); e) pgr2::full_textures = *e == '1';
@@ -103,6 +104,7 @@ bool skip_intro = false;  // no intro movies at start (src/game/hooks.cpp)
 bool hide_hud = false;    // no race HUD, for screenshots (src/game/hooks.cpp)
 uint32_t fov_percent = 100;  // the race cameras' field of view, percent of the console's (src/game/hooks.cpp)
 uint32_t draw_distance_percent = 100;  // how far the race cameras see, percent of the console's (src/game/hooks.cpp)
+uint32_t object_distance_percent = 300;  // how far small trackside objects are drawn, percent of the console's (src/game/detail.cpp)
 uint32_t car_detail = 2;  // 0 the console's, 1 high, 2 highest (src/game/detail.cpp)
 bool mirror_detail = true;  // the mirror sees and draws as the main view does (src/game/detail.cpp)
 bool mirror_light_pool = true;  // at night the mirror's road lit from its own view (src/game/mirror_pool.cpp)
@@ -161,6 +163,8 @@ const app::GameInfo app::kGame = {
                  "100 is the console's; 50 to 200, at once."},
                 {"draw_distance_percent", nullptr, &pgr2::draw_distance_percent, "Draw distance (%)",
                  "100 is the console's; 25 to 400, from the next race. Experimental: most streets end before it."},
+                {"object_distance_percent", nullptr, &pgr2::object_distance_percent, "Object distance (%)",
+                 "300 by default, 100 (the console's) to 400: how far away posts, signs and other trackside objects are first drawn; may cost frame rate where there are many; at once."},
                 {"car_detail", nullptr, &pgr2::car_detail, "Car detail",
                  "0 the console's, 1 high, 2 highest (the default): how far other cars keep their full shape; at once."},
                 {"mirror_detail", &pgr2::mirror_detail, nullptr, "Full mirror detail",

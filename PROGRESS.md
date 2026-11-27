@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - object distance setting, 300% by default (branch object-distance, merged into main)
+- The user saw small trackside objects (barrier supports, posts, signs) pop in close to the camera. Cause: each placed
+  object model's own draw distance in the city pak (75 m for most small props), cut with no fade at 0x11A543; the
+  original game's behaviour as far as its code and data go, not compared with console footage (FINDINGS.md, "Level of
+  detail"). The Draw Distance option does not reach it.
+- The user drove a 300% test build and reported: "i noticed no pop in or performance issues". Asked for it as a setting
+  under Detail, default 300%, committed and merged.
+- Setting: Options > Recomp > Detail > Object Distance (Console, 150%, 200%, 300%, 400%), `object_distance_percent`
+  (100 to 400), `PGR2_OBJECT_DISTANCE`. `detail.cpp` multiplies the main view's cam +0x20 after the camera's set up
+  (0x1859A0). The mirror's and cube's ranges are not changed.
+- Cost (night in-car race, Washington DC, 2560x1600 MSAA 4x, test build, one run each at 100% and 300%): main view
+  draws 2096 -> 2409 mean, 3797 -> 4450 p95; draw CPU 6.78 -> 7.19 ms mean, 10.15 -> 10.83 p95; GPU 14.47 -> 14.43 ms.
+- Checked on the final code, muted: that race at the default logs range x3 in the main view, the mirror x1, class 0
+  queue at most 542 of 1000; with PGR2_OBJECT_DISTANCE=100, x1 (run stopped at its first in-car window). The five demos
+  played to the recording's end, no crash or fatal line (two of ten screenshots looked at, nothing broken seen); their
+  replay cameras (view mode 2) have no object limits, and queued up to 889 there. scripts/smoke.sh cannot run on macOS.
+- Not checked: the menu row on screen, split screen, Yokohama and Stockholm's queue (the queue holds 1000 and drops
+  the rest without a message; `PGR2_LOD_PROBE=1` logs its peak), 400%, Windows.
+
 ## 2026-11-26 - shader-hash-audit merged into main
 - The user asked. Fast-forward 5907830 -> 544b7f3 (the four commits below); the SDK is unchanged (22176aa). Not pushed.
 - On the merged build, the five demos muted (`demos`): played to the recording's end, no trap, crash or fatal line in the
@@ -114,6 +133,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 ## Status
 - Milestone: 4 - races run under pad control; Windows: boots, movies, menus, races, saves, audio, reflections
 - XDK 5659: 191 of 250 functions, 13 of 13 data
+- Object distance (Detail menu, 300% by default, 2026-11-27): trackside objects appear 3 times as far off as on the
+  console; played by the user on macOS. Windows not built.
 - Speed: paced by the game's present interval (menus 60, races 30); race_fps option (30 by default; 60 holds on Harry's PC, 120 dips in busy streets, replays dip at render scale 200%)
 - Rendering, confirmed on Windows: car body, car shadow (sun and night), fences/posts/signs, car selection, street
   light glows behind buildings, night building flicker (Edinburgh) gone, ultrawide with HUD, draw distance, MSAA,

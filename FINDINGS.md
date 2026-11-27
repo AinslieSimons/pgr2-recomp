@@ -215,6 +215,14 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   `src/game/detail.cpp` raises the float 0x2919C8 from 11 to 44 (high) or writes level 0 (highest); full mirror detail makes the mirror's far and range the main view's. Highest and full are the defaults (2026-11-06).
 - **[PGR2] City geometry and placed objects** have one level (read from the data). Objects have a range at mesh +0x12: 50 to 1000, or
   65535 for always. Largest buckets seen: 575 of 1000, 163 of 2000, 29 of 400.
+- **[PGR2] The object range is what makes props pop in** (2026-11-27). The city walk 0x11A390 cuts each placed object at
+  (u16 at model +0x12, in the MESH chunk of `Areas/<city>.pak_*`) x camera +0x20, the multiply at 0x11A543, with no fade.
+  The smallest props have 75 m in most cities (Florence 85, Nurburgring 95, some in Yokohama 50): 526 to 1551 of them a
+  city at the shortest large tier (day paks). Viewer modes 1 and 2 (viewer +0x128; the PGR 2 Demos' cameras are 2) and
+  class 1 models (trees, model +0x14 >> 6) are never cut. Queues in 0x436D90: class 0 at +0x47F8 holds 1000, with the
+  tree queue straight after it; an object past a full queue is dropped without a message. `src/game/detail.cpp` multiplies
+  the main view's cam +0x20 (object distance, 300% by default). At 300% the class 0 queue reached 542 in a Washington DC
+  night race and 532 in the user's drive; not measured in Yokohama or Stockholm.
 - **[PGR2] Textures** have two tiers: about two thirds of a city's have a small version always held (usually 32) and a full one in
   `.pak_stream` (often 256). Bit 0 of 0x455CB6 turns on the per-frame requests (0x11A49A); it reads 0x0B in a race, though no direct
   write sets it. A request needs distance / 100 <= the texture's class, 0 for nearly all, so about 100 m. The city's `TexCacheSize`
