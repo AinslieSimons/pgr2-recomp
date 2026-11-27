@@ -7,16 +7,11 @@
 //              texture stage 0 to 3 alone (magenta: none), 7 the vertex alpha; 8 every blended 3D draw left out; 9 the new sun shadows' terms (blue added, red held),
 //              10 the place each pixel's shadow is looked up at (1 m stripes, height as red),
 //              11 the new casters' shadows alone, whatever the held ones do;
-//              12 each kind of 3D draw in a flat colour, listed in the log ("draw pick"),
-//              13 each city triangle coloured by the way the bake takes it to face; the camera logged on entering,
-//              14 where the occlusion takes each pixel to be, as lines 1 m apart: broken lines mean wrong corner weights
+//              12 each kind of 3D draw in a flat colour, listed in the log ("draw pick")
 //   sun           the new sun shadows' strength, percent (0 off, as without the file; src/game/sun_casters.cpp)
 //   sun_shade     "r g b": the colour in their shade over lit, 0 to 1
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
 //   baked_ao   the baked occlusion's strength, percent (0 off)
-//   ao_rays    experiment: above 0 (to 128), each pixel traces that many rays for its occlusion in place of the stored
-//              grid (gpu/baked_ao.h). Grainy with few, slow with many. baked_ao sets the strength of these too, but at 0
-//              the rays still show, at full strength: ao_rays 0 is what turns them off
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -52,7 +47,6 @@ void SetSun(float strength, const float shade[3], uint32_t debug) {
 struct Values {
     uint32_t view = 0;
     float ao = 0;
-    uint32_t ao_rays = 0;
     long sun = 0;
     float shade[3] = {kShade[0], kShade[1], kShade[2]};
     uint64_t hide[8] = {};
@@ -75,8 +69,7 @@ void Set(Values& v, const std::string& line) {
         return;
     }
     const long value = std::strtol(text, nullptr, 0);
-    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 14L));
-    else if (name == "ao_rays") v.ao_rays = uint32_t(std::clamp(value, 0L, 128L));
+    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 12L));
     else if (name == "sun") v.sun = std::clamp(value, 0L, 100L);
     else if (name == "baked_ao") v.ao = float(std::clamp(value, 0L, 100L)) / 100.0f;
     else LOGR("pgr2: lighting tune: no setting named '%s'", name.c_str());
@@ -90,17 +83,10 @@ std::vector<std::string> g_plain;
 std::vector<std::pair<unsigned long long, std::string>> g_at;
 unsigned long long g_read = 0;
 
-// the occlusion's strength: baked_ao's, but 0 there reads as "the stored grid off", so it does not hide the rays
-float Strength(const Values& v) { return v.ao_rays && v.ao <= 0 ? 1.0f : v.ao; }
-
 void Apply(const Values& v) {
-    // view 13's colours come with the per pixel variant; entering it also logs the camera
-    static uint32_t last_view = 0;
-    if (v.view == 13 && last_view != 13) gpu::ao::g_want_camera = true;
-    last_view = v.view;
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
-    gpu::ao::g_view = v.view, gpu::ao::g_strength = Strength(v), gpu::ao::g_pixel_rays = v.view >= 13 ? std::max(v.ao_rays, 1u) : v.ao_rays;
+    gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao;
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones
@@ -114,8 +100,7 @@ void Settle(bool say) {
         else Set(v, line);
     }
     Apply(v);
-    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, ao_rays %u, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, Strength(v) * 100.0f,
-                  v.ao_rays, v.sun);
+    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f, v.sun);
 }
 
 // on the thread that reads the controller: the schedule's lines for this read take hold
