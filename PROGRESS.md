@@ -2,6 +2,27 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - AO on still trackside objects; buried samples filled; per pixel AO taken out (branch global-lighting)
+Reporter: seams better with some marks left (hardly seen in motion with textures); go on with AO on trackside objects;
+take per pixel ray traced AO out (not viable). Done, and with it views 13, 14 and the camera log (all in git history).
+- **Props** (gpu::ao::g_prop, src/game/baked_ao.cpp): opaque, depth writing SetVertexShaderInput draws of the main view,
+  not cars, trees or alpha tested, placed by draw_world::ObjectWorld, counted once seen again in one place 0.5 s later
+  (the sun casters' rules). They take AO and cast it. A stored prop is known again by its object space triangles and
+  every corner within 0.1 m; world meshes within 2 m of a new prop are baked again (after 5 s quiet, 20 s at most).
+  Thrown over after settling, one leaves its shade behind. See through things still take no part.
+- Demo, read 6948: posts, light poles, barrels now in the AO view, in place. A second run over the same cache loaded
+  11,769 meshes in the first city and ended with as many; 12 near repeats among 8,966 stored props in two cities.
+- **First try put black blobs on the rail:** posts pass through it, and samples inside them came out black. Now a sample
+  a quarter or more of whose rays meet a surface from behind takes the mean of its neighbours (7 to 9% of samples).
+  Over half left small knots; at a quarter they are fainter, **not gone.**
+- Cost, that demo from an empty cache: about 125 million samples and 30 s of baking (80 million and 15 s for the world
+  alone, to the same read). Frame time not measured. Format 9: cities bake again.
+- **The streaks on large walls are not chiefly the rays' noise:** offline, 7 neighbouring grid points on each of 24 large
+  wall triangles against 4,096 rays: error 2.1 of 255 as now, 2.0 with one ray set for all, 1.3 with 256 rays, and
+  neighbours differ about as much in the reference. So the grid's spacing (likely; the streaks themselves not
+  reproduced). The cap raised everywhere did not fit (above); a grid with its own steps along each side is the candidate.
+- Faceted shading on round posts: each flat face takes its own occlusion (AO view only looked at).
+
 ## 2026-11-26 - AO's white seams in inside corners: samples on the edge see past the next surface (global-lighting)
 Reporter: thin white lines down the recesses' inside corners (stored, fainter per pixel); in the same shots a pale band
 along the walls' feet in the stored one.

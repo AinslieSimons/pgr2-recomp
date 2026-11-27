@@ -138,6 +138,9 @@ a few seconds later.
   roads are laid in overlapping layers. A city's file is about 25 to 80 MB. A later run bakes again what was baked
   against fewer than four fifths of the triangles the scene has since shown, and rewrites the file once half of it is
   superseded.
+- **Props.** Still objects drawn through SetVertexShaderInput (`g_prop`) take the occlusion and cast it, as world
+  triangles; the world's meshes within 2 m of a new one are baked again. A sample with a quarter or more of its rays
+  meeting a surface from behind (inside a post through a rail) takes its neighbours' mean.
 - **The read.** Pixel shaders of those draws (`PixelKey::ao`) take `[[primitive_id]]` and `[[barycentric_coord]]`,
   interpolate the three grid points around the pixel and multiply the colour before fog. In a strip's odd triangles
   Apple GPUs give the barycentrics as strip vertices i, i + 2, i + 1, and the bake lists them i + 1, i, i + 2: the shader

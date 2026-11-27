@@ -6,7 +6,11 @@
 #include <mutex>
 #include <unordered_set>
 
+#include <chrono>
 #include <cmath>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
 
 #include "core/log.h"
 #include "draw_world.h"
@@ -16,6 +20,7 @@
 
 namespace pgr2 {
 extern uint32_t baked_ao;
+bool MainView(const gpu::State& s);  // src/game/car_reflections.cpp
 
 namespace {
 constexpr uint32_t kCamera = 0x3CD804;  // the camera being drawn (src/game/draw_filter.cpp)
@@ -37,6 +42,105 @@ bool CityProgram(uint64_t hash) {
 namespace {
 // the city's blocks: drawn by these vertex programs with their vertices in world coordinates and never changed (a census
 // of the five demos' draws, 2026-11-09). Water (modes 0x64621) and blended draws left out
+bool CityDraw(const gpu::State& s);
+
+// Still props (gpu::ao::g_prop): the same draws the sun casters take (src/game/sun_casters.cpp), by the same rules.
+// Opaque, depth writing, drawn through SetVertexShaderInput in the main view, not a car, not a tree (their shade is the
+// game's own and their leaves are cut out). A prop's place comes from its constants against this frame's city camera, a
+// little differently from frame to frame: a mesh within kSamePlace of where it was is the same one, and it counts once
+// seen there again kSettle seconds on, so what moves stays out. What settles keeps its first transform
+constexpr uint32_t kCamKind = 0x40, kCamView = 0xF0;  // in the camera: kind 0 the main view
+constexpr uint64_t kTreeProgram = 0xEF731346A747B5C1ull;
+constexpr float kSamePlace = 0.25f, kCell = 0.5f;
+constexpr double kSettle = 0.5, kForget = 5.0;
+
+struct Placed {
+    uint64_t mesh;
+    float world[12];
+    double first, last;
+    uint32_t id;  // 0 not settled
+};
+// on the thread that issues draws
+struct {
+    uint32_t scene = 0;
+    bool have = false;
+    draw_world::City city;
+    float rows[16] = {};
+    uint8_t view[64] = {};
+    std::unordered_map<uint64_t, std::vector<Placed>> places;  // by mesh and the kCell cube its place is in
+    uint32_t ids = 0;
+    double swept = 0;
+} props;
+
+// the camera of the main view's city draws, against which props are placed
+void SeeCity(const gpu::State& s) {
+    const uint32_t camera = kernel::R32(kCamera);
+    if (!camera || kernel::R32(camera + kCamKind) != 0 || !MainView(s)) return;
+    float rows[16];
+    for (int r = 0; r < 4; r++) std::memcpy(rows + r * 4, s.vsc[draw_world::kViewProjection + size_t(r)].data(), 16);
+    if (!props.have || std::memcmp(rows, props.rows, sizeof rows)) {
+        props.have = props.city.Set(s);
+        std::memcpy(props.rows, rows, sizeof rows);
+    }
+    std::memcpy(props.view, &kernel::G<uint8_t>(camera + kCamView), 64);
+}
+
+uint64_t CellKey(uint64_t mesh, int x, int y, int z) {
+    const uint64_t k[4] = {mesh, uint64_t(int64_t(x)), uint64_t(int64_t(y)), uint64_t(int64_t(z))};
+    return gpu::Hash(k, sizeof k);
+}
+
+uint32_t PropDraw(const gpu::State& s, uint64_t mesh, float world[12]) {
+    const uint32_t camera = kernel::R32(kCamera), modes = s.rs[gpu::kRsPsTextureModes];
+    const bool car = modes == 0x8401 || modes == 0x8421 || modes == 0x8021 || modes == 0x0421;
+    if (!camera || kernel::R32(camera + kCamKind) != 0 || !props.have || car || modes == 0x64621 || !s.vs || s.vs->hash == kTreeProgram ||
+        s.simple[gpu::kMBlendEnable >> 2] || s.simple[gpu::kMAlphaTestEnable >> 2] || !s.simple[gpu::kMZWriteEnable >> 2] ||
+        std::memcmp(props.view, &kernel::G<uint8_t>(camera + kCamView), 64) || !MainView(s))
+        return 0;
+    float now_at[12];
+    if (!draw_world::ObjectWorld(s, props.city, now_at)) return 0;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (now - props.swept >= kForget) {
+        props.swept = now;
+        for (auto it = props.places.begin(); it != props.places.end();) {
+            std::erase_if(it->second, [&](const Placed& p) { return !p.id && now - p.last > kForget; });
+            it = it->second.empty() ? props.places.erase(it) : std::next(it);
+        }
+    }
+    const float at[3] = {now_at[3], now_at[7], now_at[11]};
+    const int cell[3] = {int(std::floor(at[0] / kCell)), int(std::floor(at[1] / kCell)), int(std::floor(at[2] / kCell))};
+    for (int x = -1; x <= 1; x++)
+        for (int y = -1; y <= 1; y++)
+            for (int z = -1; z <= 1; z++) {
+                auto it = props.places.find(CellKey(mesh, cell[0] + x, cell[1] + y, cell[2] + z));
+                if (it == props.places.end()) continue;
+                for (Placed& p : it->second) {
+                    if (p.mesh != mesh) continue;
+                    // the same place, and turned the same way (a thing spinning where it stands is another)
+                    float moved = 0, turned = 0, size = 0;
+                    for (int r = 0; r < 3; r++) {
+                        moved += (p.world[r * 4 + 3] - at[r]) * (p.world[r * 4 + 3] - at[r]);
+                        for (int c = 0; c < 3; c++) {
+                            turned += (p.world[r * 4 + c] - now_at[r * 4 + c]) * (p.world[r * 4 + c] - now_at[r * 4 + c]);
+                            size += p.world[r * 4 + c] * p.world[r * 4 + c];
+                        }
+                    }
+                    if (moved > kSamePlace * kSamePlace || turned > 0.01f * size) continue;
+                    p.last = now;
+                    if (!p.id) {
+                        if (now - p.first < kSettle) return 0;
+                        p.id = ++props.ids;
+                    }
+                    std::memcpy(world, p.world, sizeof p.world);
+                    return p.id;
+                }
+            }
+    Placed p{mesh, {}, now, now, 0};
+    std::memcpy(p.world, now_at, sizeof p.world);
+    props.places[CellKey(mesh, cell[0], cell[1], cell[2])].push_back(p);
+    return 0;
+}
+
 bool CityDraw(const gpu::State& s) {
     if (!(s.vs_handle & 1) || !s.vs || !CityProgram(s.vs->hash)) return false;
     if (s.rs[gpu::kRsPsTextureModes] == 0x64621 || s.simple[gpu::kMBlendEnable >> 2] || !kernel::R32(kCamera)) return false;
@@ -44,7 +148,10 @@ bool CityDraw(const gpu::State& s) {
         static std::unordered_set<uint32_t> told;
         if (told.insert(s.vs_handle).second) LOGR("pgr2: baked ao: city program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)s.vs->hash);
     }
-    gpu::ao::g_scene.store(kernel::R32(kCity) + 1, std::memory_order_relaxed);
+    const uint32_t scene = kernel::R32(kCity) + 1;
+    if (scene != props.scene) props.scene = scene, props.have = false, props.places.clear();  // ids go on rising
+    SeeCity(s);
+    gpu::ao::g_scene.store(scene, std::memory_order_relaxed);
     return true;
 }
 }  // namespace
@@ -106,6 +213,7 @@ void SetBakedAo(uint32_t percent) {
 void InstallBakedAo() {
     gpu::ao::g_eligible = CityDraw;
     gpu::ao::g_facing = CityFacing;
+    gpu::ao::g_prop = PropDraw;
     SetBakedAo(baked_ao);
 }
 
