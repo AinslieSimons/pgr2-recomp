@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - turning ao_rays on first stalls the game while shaders compile (branch global-lighting)
+Report: froze on view 1, ao_rays 8. The log shows no crash (the window was closed later, exit 0): the per-pixel shader
+variants compile on the render thread as draws first want them, about 0.5 s each; the stalls of 32 to 62 s add up to
+about 22 s of shader time, the longest 10 s. The Metal cache should keep them for later launches of the same build (not
+seen yet). Also in that log: baked_ao was 0 throughout, so view 1 showed no occlusion with either method.
+Not explained: from 63 to 94 s, with ao_rays 16, the log has 60 frames a second, unlike the demo's cost.
+
 ## 2026-11-26 - per-pixel ray-traced AO as an experiment (branch global-lighting; not in main)
 Tune file `ao_rays = N` (0, the default: the stored grid). Each baked draw's pixels trace N cosine weighted rays from
 their own place (corners per triangle in a third buffer; the last bake's acceleration structure kept for the frames),
