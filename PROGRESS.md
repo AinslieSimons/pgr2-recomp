@@ -2,6 +2,29 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - Chicago's whole city baked from the disc, no driving needed for its geometry (branch global-lighting; not in main)
+Follows the entry below. **Correction to it:** nothing came from RPRM. The u32 after a mesh record's draw entries is not
+part of a vertex's place (0x1196E0 hands it to SetVertexShaderInput; the draws the AO sees go through plain stream
+sources, vertex = buffer + index x stride). Found by logging, in a demo, where each draw's indices and vertices lay: all
+2,500 undecoded draws were entries of records already read.
+- **Match:** 13,137 of 13,491 drive-collected Chicago world meshes (95.3% of triangles) are exactly a disc draw: same
+  key, bytes and sidedness. The 354 others are in no pak file (235 two sided, as guard rails are; probably made as the
+  game runs). Material kinds 0, 1, 5, 7, 8 are what the city programs drew; 3, 6, 9, 16, 18 never were, left out.
+- **Other cities,** against older partial caches (props could not be told apart in them): day set triangles found
+  Moscow 93%, Barcelona 94%, Washington 89%, Florence 94%, Hong Kong 90%, Sydney 49% (74% with all sets). Not baked.
+- **Sets differ:** of Chicago's overcast meshes 3,627 of 12,657 are in day's, of night's 2,588 of 9,792.
+- **Tools:** tools/lighting/disc/export.py (reads the disc image itself, under a second); city.sh bakes each set with
+  the drives' files and merges them.
+- **Day alone:** 21,226 meshes, 1.67M triangles, 323 MB, 11 min. All 19,256 of the old bake's meshes in it; mean value
+  change -0.7 of 255, 0.64% of their area darker by over 40. One such place checked in a floor plan: the drives had one
+  wall of a building and the disc adds its others, a railway column and neighbours; no doubled or stray geometry there.
+  Other places not checked. Two demo frames (reads 10200, 10998, occlusion alone) look as before.
+- **All three sets** (in the reporter's test copy): 31,820 meshes, 2.57M triangles (15% of the game's room), 469M values
+  (29%), 566 MB, about 57 min. A mesh in several sets keeps day's values. In the demos (day) it loads in 227 ms, no world mesh missing, 193
+  props (as the old bake in the same run). Overcast and night not looked at in game; frame rate and memory not measured
+  with this file.
+Next: the reporter's look; guard rails where nobody drove; props from the disc (their placements are not found yet).
+
 ## 2026-11-27 - city geometry is on the disc: about half of Chicago's drawn shapes decode exactly (branch global-lighting; not in main)
 Asked: the next step, which was a way to cover a whole track for pre-baked AO (driving or filming it was the open problem).
 - **Finding:** a city's pak_day holds the geometry the game draws. In Chicago's, **94% of the distinct world vertices the

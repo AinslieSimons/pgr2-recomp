@@ -143,11 +143,13 @@ a few seconds later.
 - **Props.** Still objects drawn through SetVertexShaderInput (`g_prop`) take the occlusion and cast it, as world
   triangles; the world's meshes within 2 m of a new one are baked again. A sample with a quarter or more of its rays
   meeting a surface from behind (inside a post through a rail) takes its neighbours' mean.
-- **Baked beforehand.** `scene_<id>.pre` beside the cache (made by `tools/aobake/city.sh ID <ao folder>` from what
-  the game has collected) is loaded whole where the scene begins, and nothing is baked then: the tool has every
-  collected mesh as an occluder and keeps each triangle's detail by its need. What the file lacks goes without, into
-  `scene_<id>.missed.bin`, which the next run of the script takes in. Delete the `.pre` to bake as you drive. The files
-  hold game geometry: never commit or share them.
+- **Baked beforehand.** `scene_<id>.pre` beside the cache (made by `tools/aobake/city.sh ID <ao folder>`) is loaded
+  whole where the scene begins, and nothing is baked then: the tool has every mesh as an occluder and keeps each
+  triangle's detail by its need. The city's own geometry comes from your disc image (`tools/lighting/disc/export.py`;
+  no driving), its day, overcast and night sets baked apart and merged. Placed objects, and some meshes the pak files do
+  not hold (two sided ones such as guard rails among them), come only from what the game collected as you drove. What
+  the file lacks goes without, into `scene_<id>.missed.bin`, which the next run of the script takes in. Delete the
+  `.pre` to bake as you drive. The files hold game geometry: never commit or share them.
 - **The read.** Pixel shaders of those draws (`PixelKey::ao`) take `[[primitive_id]]` and `[[barycentric_coord]]`,
   interpolate the three grid points around the pixel and multiply the colour before fog. In a strip's odd triangles
   Apple GPUs give the barycentrics as strip vertices i, i + 2, i + 1, and the bake lists them i + 1, i, i + 2: the shader
