@@ -2,6 +2,29 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - AO baked beforehand, outside the game; Chicago the first (branch global-lighting; not in main)
+Asked: AO ready before a race, no stutters, no fade in, for every track if it can be; and more quality.
+- **Core split out** (sdk gpu/ao_bake.{h,mm}): the renderer and the new tools/aobake run the same kernel.
+- **aobake** takes the game's collected caches, every mesh an occluder for every other, samples each triangle at up to
+  64 steps (0.25 m) with 256 rays and keeps the fewest steps that stay within 2 rms / 10 at most of 255 (counts with
+  divisors, so the coarse points are among the fine). Same record format and the same shader read.
+- **The game** loads scene_<id>.pre whole, on the drawing thread, before the scene's first draw: no baking then. Known
+  still props show at first sight (provisional ids, no half second wait). What is not found is counted, added to
+  scene_<id>.missed.bin and drawn without AO; tools/aobake/city.sh ID AO-DIR bakes again with it.
+- Chicago, what the reporter's drives had collected (17,261 meshes, 1.41M triangles; **not the whole city**): 388M
+  samples, 97.5M values kept (73% of the game's 128M buffer, so **a whole city may not fit**), 151 MB (live cache 146),
+  111 s on an M4 Pro. 76% of triangles keep 1 step; 22,937 stay at 64.
+- **Accuracy**, 150 shaded random points on Chicago walls over 30 m2, away from edges, against 1,024 rays at the point,
+  of 255 (the reference without the buried fill): as the game baked them mean 12.5, 90th percentile 46, over 20 off
+  15%; beforehand 3.3, 3, 4%. Against the cache as it stood, some of it not yet baked again.
+- Demos, baked from one run's cache and replayed from the .pre alone (read 6948): loads 32 and 33 ms; 15,620 draws
+  found theirs in the first city with 13 world meshes missing and no prop, 16,246 and none in the second; no baking;
+  67 and 97 ms spent reading draws over about 100 and 70 s. Picture as live there. Live baking still works and took an
+  older cache (read 3328). **Frame times and hitches not measured;** shader compiles are not changed by this.
+- **Not found: a way to cover a whole track by itself.** PGR2_ROUTE forces a route (the route table 0x30DEA4 holds
+  each route's city); nothing here drives the car or flies a camera along it. Coverage now: drive, bake, drive again.
+Next: the reporter's Chicago on the .pre.
+
 ## 2026-11-26 - AO on still trackside objects; buried samples filled; per pixel AO taken out (branch global-lighting)
 Reporter: seams better with some marks left (hardly seen in motion with textures); go on with AO on trackside objects;
 take per pixel ray traced AO out (not viable). Done, and with it views 13, 14 and the camera log (all in git history).

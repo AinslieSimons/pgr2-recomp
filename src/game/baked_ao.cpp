@@ -58,7 +58,8 @@ struct Placed {
     uint64_t mesh;
     float world[12];
     double first, last;
-    uint32_t id;  // 0 not settled
+    uint32_t id;           // 0 not settled
+    uint32_t provisional;  // gpu::ao::kProvisional's id until it is, 0 none
 };
 // on the thread that issues draws
 struct {
@@ -128,17 +129,25 @@ uint32_t PropDraw(const gpu::State& s, uint64_t mesh, float world[12]) {
                     if (moved > kSamePlace * kSamePlace || turned > 0.01f * size) continue;
                     p.last = now;
                     if (!p.id) {
-                        if (now - p.first < kSettle) return 0;
+                        if (now - p.first < kSettle) {
+                            if (!gpu::ao::g_whole.load(std::memory_order_relaxed)) return 0;
+                            std::memcpy(world, p.world, sizeof p.world);
+                            return p.provisional;
+                        }
                         p.id = ++props.ids;
                     }
                     std::memcpy(world, p.world, sizeof p.world);
                     return p.id;
                 }
             }
-    Placed p{mesh, {}, now, now, 0};
+    Placed p{mesh, {}, now, now, 0, 0};
     std::memcpy(p.world, now_at, sizeof p.world);
+    // a scene baked whole shows a still prop its occlusion at once: it need not be seen to stay first
+    if (gpu::ao::g_whole.load(std::memory_order_relaxed)) p.provisional = ++props.ids | gpu::ao::kProvisional;
     props.places[CellKey(mesh, cell[0], cell[1], cell[2])].push_back(p);
-    return 0;
+    if (!p.provisional) return 0;
+    std::memcpy(world, p.world, sizeof p.world);
+    return p.provisional;
 }
 
 bool CityDraw(const gpu::State& s) {
