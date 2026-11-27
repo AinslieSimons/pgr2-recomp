@@ -2,6 +2,26 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - city geometry is on the disc: about half of Chicago's drawn shapes decode exactly (branch global-lighting; not in main)
+Asked: the next step, which was a way to cover a whole track for pre-baked AO (driving or filming it was the open problem).
+- **Finding:** a city's pak_day holds the geometry the game draws. In Chicago's, **94% of the distinct world vertices the
+  reporter's drives collected (213,521) lie in its GPUD chunk**, and 13,137 of 13,491 world meshes have every vertex there.
+  The streamed pak holds textures, not shapes. So a whole city can be baked offline from the disc, no driving.
+- **Format read so far** (tools/lighting/disc, from 0x1196E0, the game's mesh draw): the WMSH chunk is mesh records with
+  header u16 0x083D, draws, u16 index count, billboard count, LOD count, vertex buffer number; then the u16 indices, 8 byte
+  draw entries (material type, flags, first index, count) and a u32 a draw: its place in that vertex buffer. VB chunk: nine
+  buffer offsets into GPUD. Draws are triangle strips, odd triangles flipped as DrawTriangles does. Stride 20, 24 or 28.
+- **Match against what the game drew:** 1,135 records, 16,147 draws; 6,650 of 13,491 world meshes are **exactly** a
+  decoded draw (same triangles in the same order, so the same content hash); 51% of collected world triangles are among
+  the decoded ones. The rest are not in WMSH: 6,668 meshes have none of their triangles decoded. Their vertices are in
+  GPUD too, so they are other draws of the same buffers, probably from the RPRM chunk (16 MB, a table of 27,379 entries
+  after a 1.7 MB compressed first section; a different layout, not read yet).
+- **Not done:** RPRM; props (placed objects: INST is colour data, placements not found yet); a tool that bakes from the
+  disc into the .pre format; the material type's stride rule is empirical (vertex size minus 4, or minus 8 when the
+  entry's second word is not 0xFFFF; fits all 1,692 matched types).
+- The extracted files and scratch outputs are under .local (ignored); nothing of the game is committed.
+Next: read RPRM, then a tool that writes the city's meshes in the .pre format for aobake.
+
 ## 2026-11-27 - guard rails near black: drawn from both sides, baked on one (branch global-lighting; not in main)
 The reporter: AO on and off, a sunlit crash barrier very dark with it on; otherwise happy, and no hitching at 60.
 Their screenshots: AO takes the beam to 0.3 to 0.6 of its brightness, the road beside it to 0.8 to 0.9.
