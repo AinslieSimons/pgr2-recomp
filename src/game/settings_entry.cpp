@@ -172,6 +172,14 @@ const std::vector<Row> kPicture = {
      [] { return Nearest(kAoStrength, baked_ao); },
      [](uint32_t i) { SetBakedAo(kAoStrength[i]); }},
 #endif
+    {u"Street Light Shadows", u"At night: Shadow Map casts the car's true shape from each street lamp (costs some frame rate); Console is the original hard-edged shadow.",
+     [] { return Choices{u"Console", u"Shadow Map"}; },
+     [] { return uint32_t(street_light_shadows != 0); },
+     [](uint32_t i) { street_light_shadows = i; }},
+    {u"Cone Lighting", u"Cones shaded by the sun with dark shadows, and lit and shadowed by street lights at night. Console is flat.",
+     [] { return Choices{u"Console", u"Lit"}; },
+     [] { return uint32_t(cone_lighting); },
+     [](uint32_t i) { cone_lighting = i != 0; }},
 };
 
 const std::vector<Row> kDetail = {
@@ -212,14 +220,6 @@ const std::vector<Row> kDetail = {
      [] { return Choices{u"Console", u"Every Car"}; },
      [] { return uint32_t(cpu_car_shadows); },
      [](uint32_t i) { cpu_car_shadows = i != 0; }},
-    {u"Street Light Shadows", u"At night: Shadow Map casts the car's true shape from each street lamp (costs some frame rate); Console is the original hard-edged shadow.",
-     [] { return Choices{u"Console", u"Shadow Map"}; },
-     [] { return uint32_t(street_light_shadows != 0); },
-     [](uint32_t i) { street_light_shadows = i; }},
-    {u"Cone Lighting", u"Cones shaded by the sun with dark shadows, and lit and shadowed by street lights at night. Console is flat.",
-     [] { return Choices{u"Console", u"Lit"}; },
-     [] { return uint32_t(cone_lighting); },
-     [](uint32_t i) { cone_lighting = i != 0; }},
 };
 
 // the reflection cube's far plane in metres (0 the console's 30), the ray traced scene's reach and ray length
@@ -488,8 +488,8 @@ const std::vector<Row> kControls = {
 // the landing page's rows; a section's are its settings
 using Section = app::MenuSection;
 const Section kSections[] = {
-    {u"Picture", u"Anti-aliasing, sharpening and textures.", &kPicture},
-    {u"Detail", u"Car, mirror and tree detail, smoke and shadows.", &kDetail},
+    {u"Picture", u"Anti-aliasing, sharpening, textures and lighting.", &kPicture},
+    {u"Detail", u"Object, car, mirror and tree detail, smoke and shadows.", &kDetail},
     {u"Reflections", u"Cars, water and the reflection cube.", &kReflections},
 #ifdef __APPLE__
     {u"Performance", u"Render scale and frame cap.", &kPerformance},

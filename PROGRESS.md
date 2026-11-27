@@ -9,9 +9,12 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   detail"). The Draw Distance option does not reach it.
 - The user drove a 300% test build and reported: "i noticed no pop in or performance issues". Asked for it as a setting
   under Detail, default 300%, committed and merged.
-- Setting: Options > Recomp > Detail > Object Distance (Console, 150%, 200%, 300%, 400%), `object_distance_percent`
+- Setting: Options > General Options > Recomp > Detail > Object Distance (Console, 150%, 200%, 300%, 400%), `object_distance_percent`
   (100 to 400), `PGR2_OBJECT_DISTANCE`. `detail.cpp` multiplies the main view's cam +0x20 after the camera's set up
   (0x1859A0). The mirror's and cube's ranges are not changed.
+- The in-game menu holds 10 rows a page and cuts the rest (kMaxRows). Detail already had 11, so Cone Lighting was not in
+  it (the F1 window shows every row). Street Light Shadows and Cone Lighting moved to Picture: both pages now have 10
+  at most (macOS; Windows fewer on Picture).
 - Cost (night in-car race, Washington DC, 2560x1600 MSAA 4x, test build, one run each at 100% and 300%): main view
   draws 2096 -> 2409 mean, 3797 -> 4450 p95; draw CPU 6.78 -> 7.19 ms mean, 10.15 -> 10.83 p95; GPU 14.47 -> 14.43 ms.
 - Checked on the final code, muted: that race at the default logs range x3 in the main view, the mirror x1, class 0
