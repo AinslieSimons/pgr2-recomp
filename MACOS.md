@@ -139,8 +139,9 @@ a few seconds later.
   against fewer than four fifths of the triangles the scene has since shown, and rewrites the file once half of it is
   superseded.
 - **The read.** Pixel shaders of those draws (`PixelKey::ao`) take `[[primitive_id]]` and `[[barycentric_coord]]`,
-  interpolate the three grid points around the pixel and multiply the colour before fog. Testing: `XBE_AO_DEBUG=1`
-  shows the occlusion alone; `XBE_AO_FLIP=1` swaps odd strip triangles' barycentrics (wrong: diagonal seams on walls).
+  interpolate the three grid points around the pixel and multiply the colour before fog. In a strip's odd triangles
+  Apple GPUs give the barycentrics as strip vertices i, i + 2, i + 1, and the bake lists them i + 1, i, i + 2: the shader
+  puts them in the bake's order. Testing: `XBE_AO_DEBUG=1` shows the occlusion alone.
 
 ## What changed for macOS
 

@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - AO's triangles: found; odd strip triangles read their grid by the wrong corners (global-lighting)
+View 13 at the reporter's Chicago building: the walls with the wedges are flat and face one way. So the lookup.
+- **Measured** with a small program of its own (one strip drawn off screen, each barycentric matched to a vertex, M4
+  Pro, plain and indexed strips): even triangles bary xyz = strip vertices i, i+1, i+2; **odd ones i, i+2, i+1.** The
+  bake lists an odd triangle as i+1, i, i+2, so its corners weigh as bary.zxy. The shader took them as they came
+  (every AO since 2026-11-09, and per pixel rays, which place the pixel by the same weights). The one other order ever
+  tried (XBE_AO_FLIP=1, xy swapped) was wrong too. The old default put each odd triangle's shading in the wrong places.
+- Fixed in shaders.cpp (bakedao_weights); XBE_AO_FLIP is gone. **The stored bakes are right and stay.**
+- View 14 (added on the way): where the lookup takes each pixel to be, as 1 m lines; broken across triangles if wrong.
+- **Not yet seen in the game:** it was running. Next: view 14 and AO alone in a demo, then the building.
+
 ## 2026-11-26 - AO's triangles show per pixel too: not the grid; view 13 to look further (branch global-lighting)
 Reporter, parked at a Chicago building (AO alone, per pixel at 1 fps against the stored grid): the same hard-edged
 triangles in both, per pixel's gradients finer. **The grid's spacing is not their cause** (the earlier suspicion was
