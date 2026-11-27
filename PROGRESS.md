@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - tunnel lamps in the AO bake, with live sliders (prototype; branch global-lighting; not in main)
+Asked: option 4, then to build it. A second value a sample where a lamp reaches (MACOS.md, "The lamps"); a flag in the
+record (a byte a grid after the grids; a lit grid's values twice over), 0x100 in the shader's entry; view 13 shows it.
+Old .pre files read as before; a file with lamps needs the new build.
+- Chicago day: 189 lamps; 9,742 grids reached (0.6%); 332 MB against 323; 642 s.
+- **First falloff failed:** the game's (whole to reach - fade) at twice the reach, lamps added up, was full nearly
+  everywhere in a long tunnel. Now the most any one lamp gives, falling with the square of what is left of its reach:
+  pools, and the columns' shadows, in the lamps' light alone.
+- Seen with a test camera in the long tunnel at z 470 (PGR2_WATER_CAM="215.5 0.4 468.6 92 2"): occlusion as it was,
+  almost black, fittings dim; keep 80 boost 40 (first falloff) and keep 80 boost 80 / 120 focus 180 (new one): fittings
+  bright, beams shaded, light on columns and kerb. The reporter's own tunnel not confirmed to be this one.
+- Not done: overcast and night have no lamp values yet except in meshes shared with day (the test copy is the new day
+  bake merged over the earlier three-set file); night's 2,016 lamps not tried. A thin deck just over a lamp could take
+  fitting light on top (0.5 m, no shadow test): not looked for. Faint stripes in the lamps' light alone on the road.
+Next: the reporter's settings in their tunnel; then defaults in game (the sliders are 0 without the tune file).
+
 ## 2026-11-27 - tunnels and AO: the city's lamps can be read from the disc (analysis only; branch global-lighting)
 The reporter: the full Chicago bake looks good, but underground AO takes away the lamps' brightness and impact. From
 their two screenshots (on / off): lamp fittings keep about 35% of their brightness, the ceiling 55%, road and a wall

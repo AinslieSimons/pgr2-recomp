@@ -7,7 +7,7 @@
 CITY as the disc names it ("Chicago", "Hong Kong"). Each draw of the pak's WMSH chunk whose material kind the game's
 city programs draw becomes one mesh, keyed by the same hash of the same triangles as the game's own draw, so a bake of
 it is found by the game. Placed objects (props) and the few meshes the game makes as it runs are not here: they come
-from what drives collect. OUT.bin holds the game's geometry: keep it under .local.
+from what drives collect. Beside OUT.bin, OUT.lamps lists the city's lamps for aobake --lamps. OUT.bin holds the game's geometry: keep it under .local.
 """
 import collections
 import os
@@ -138,6 +138,41 @@ def city_meshes(pak):
     return out, count
 
 
+def covered(places, meshes):
+    """which places have a surface of the city within 8 m above them"""
+    t = np.frombuffer(b"".join(meshes.values()), np.float32).reshape(-1, 3, 3).astype(np.float64)
+    a, b, c = t[:, 0], t[:, 1], t[:, 2]
+    lo, hi = t.min(1), t.max(1)
+    out = []
+    for p in places:
+        i = np.nonzero((lo[:, 0] <= p[0]) & (hi[:, 0] >= p[0]) & (lo[:, 2] <= p[2]) & (hi[:, 2] >= p[2]) & (hi[:, 1] > p[1]) & (lo[:, 1] < p[1] + 8))[0]
+
+        def edge(u, v):
+            return (v[i, 0] - u[i, 0]) * (p[2] - u[i, 2]) - (v[i, 2] - u[i, 2]) * (p[0] - u[i, 0])
+
+        s1, s2, s3 = edge(a, b), edge(b, c), edge(c, a)
+        total = s1 + s2 + s3
+        inside = (((s1 >= 0) & (s2 >= 0) & (s3 >= 0)) | ((s1 <= 0) & (s2 <= 0) & (s3 <= 0))) & (np.abs(total) > 1e-6)
+        y = (s2 * a[i, 1] + s3 * b[i, 1] + s1 * c[i, 1])[inside] / total[inside]
+        out.append(bool(((y > p[1] + 0.02) & (y < p[1] + 8)).any()))
+    return out
+
+
+def lamps(pak, meshes, time):
+    """the city's point lamps (the LGHT chunk: 56 bytes a light, as 0x40490 reads them): place, reach, fade. By day only
+    those under a surface, the tunnels' and underpasses': in the open their light is nothing beside the sky's"""
+    d = chunks(pak)["LGHT"]
+    out = []
+    for i in range(struct.unpack_from("<I", d)[0]):
+        x, y, z, _, reach, fade = struct.unpack_from("<3fI2f", d, 4 + 56 * i)
+        kind = struct.unpack_from("<I", d, 4 + 56 * i + 32)[0] & 0x1F
+        if kind == 2 and 0 < reach <= 40:  # the others: a few of other kinds, one of them city wide
+            out.append((x, y, z, reach, fade))
+    if time != "night" and out:
+        out = [lamp for lamp, under in zip(out, covered([lamp[:3] for lamp in out], meshes)) if under]
+    return out
+
+
 def merge(path, inputs):
     """bakes of one city's sets as one: every record of each, the first of a content kept"""
     seen, out = set(), []
@@ -147,8 +182,10 @@ def merge(path, inputs):
         at = 16
         while at + 20 <= len(d):
             content, head, _, values = struct.unpack_from("<QIII", d, at)
-            n = head & 0x7FFFFFFF  # the top bit: two grids a triangle, one for each side
-            end = at + 20 + 36 * n + (2 * n if head >> 31 else n) + values + 24
+            # the top bit: two grids a triangle, one for each side
+            n = head & 0x3FFFFFFF  # the next bit: a byte a grid after them, the grids with lamp light
+            grids = 2 * n if head >> 31 else n
+            end = at + 20 + 36 * n + grids * (2 if head & 0x40000000 else 1) + values + 24
             if end > len(d):
                 sys.exit(f"export: {name} is cut off")
             if content not in seen:
@@ -180,6 +217,10 @@ def main():
             n = len(data) // 36
             # not baked: no values, an empty grid; seen from no place in particular; one sided, turned against the winding
             f.write(struct.pack("<QIII", content, n, 0, 0) + data + bytes(n) + struct.pack("<3fiQ", 0, 0, 0, -1, 0))
+    found = lamps(pak, meshes, time)
+    with open(os.path.splitext(path)[0] + ".lamps", "w") as f:
+        f.write("".join("%.4f %.4f %.4f %.3f %.3f\n" % lamp for lamp in found))
+    print(f"export: {len(found)} lamps")
     total = sum(len(d) // 36 for d in meshes.values())
     print(f"export: {city} ({time}): {len(meshes)} meshes, {total} triangles; {dict(count)}")
 

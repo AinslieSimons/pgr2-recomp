@@ -10,6 +10,9 @@
 //     --rays N       rays a sample (512)
 //     --keep-rms V   a triangle keeps the fewest steps that stay within this of its samples (root mean square, of 255; 1)
 //     --keep-max V   and within this at every sample (6). --keep-rms 0 keeps every sample
+//     --lamps FILE   lamps, "x y z reach fade" a line (tools/lighting/disc/export.py writes them): the light they give each
+//                    sample, shadowed, is kept beside its occlusion wherever one reaches
+//     --lamp-reach K their reach this many times the game's (2): the game's own pools are small
 // The defaults are the best measured on Chicago (2026-11-27, PROGRESS.md): a finer --texel gained nothing
 #import <Metal/Metal.h>
 
@@ -57,6 +60,8 @@ int main(int argc, char** argv) {
         Settings how;
         how.texel = 0.25f, how.cap = 128, how.rays = 512, how.keep_rms = 1, how.keep_max = 6, how.pause_us = 0;
         std::vector<std::string> files;
+        std::string lamp_file;
+        float lamp_reach = 2;
         for (int i = 1; i < argc; i++) {
             const std::string a = argv[i];
             auto next = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
@@ -65,6 +70,8 @@ int main(int argc, char** argv) {
             else if (a == "--rays") how.rays = uint32_t(std::clamp(next(), 16.0, 4096.0));
             else if (a == "--keep-rms") how.keep_rms = float(next());
             else if (a == "--keep-max") how.keep_max = float(next());
+            else if (a == "--lamps") lamp_file = i + 1 < argc ? argv[++i] : "";
+            else if (a == "--lamp-reach") lamp_reach = float(std::clamp(next(), 0.5, 6.0));
             else if (a.rfind("--", 0) == 0) {
                 std::fprintf(stderr, "aobake: no option %s\n", a.c_str());
                 return 2;
@@ -139,6 +146,20 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "aobake: could not set up: %s\n", error.c_str());
             return 1;
         }
+        if (!lamp_file.empty()) {
+            FILE* f = std::fopen(lamp_file.c_str(), "r");
+            if (!f) {
+                std::fprintf(stderr, "aobake: no lamps file %s\n", lamp_file.c_str());
+                return 1;
+            }
+            std::vector<Lamp> lamps;
+            Lamp l;
+            while (std::fscanf(f, "%f %f %f %f %f", &l.place[0], &l.place[1], &l.place[2], &l.reach, &l.fade) == 5)
+                l.reach *= lamp_reach, l.fade *= lamp_reach, lamps.push_back(l);
+            std::fclose(f);
+            baker.Lamps(lamps);
+            std::printf("%zu lamps, their reach %.1f times the game's\n", lamps.size(), lamp_reach);
+        }
         Stats stats;
         size_t done = 0, said = 0;
         for (size_t i = 0; i < every.size();) {
@@ -179,6 +200,7 @@ int main(int argc, char** argv) {
         }
         std::printf("%zu samples traced (%.1f%% buried), %zu values kept, %.0f MB, %.0f s\n", stats.points,
                     stats.points ? 100.0 * double(stats.buried) / double(stats.points) : 0.0, stats.values, double(size) / 1e6, Seconds(t0));
+        if (!lamp_file.empty()) std::printf("lamps reach %zu grids (%.1f%%)\n", stats.lit, 100.0 * double(stats.lit) / double(std::max<size_t>(grids, 1)));
         std::printf("%zu triangles are seen from both sides and baked on each\nsteps kept (sides of triangles):", grids - triangles);
         for (auto& [n, c] : steps) std::printf(" %d:%zu", n, c);
         std::printf("\nthe game holds %.0f%% of %zu triangles and %.0f%% of %zu values%s\n", 100.0 * double(grids) / double(kTriCapacity),

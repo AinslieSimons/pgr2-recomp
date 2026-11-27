@@ -11,7 +11,12 @@
 //   sun           the new sun shadows' strength, percent (0 off, as without the file; src/game/sun_casters.cpp)
 //   sun_shade     "r g b": the colour in their shade over lit, 0 to 1
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
+//              13 the baked lamps' light alone
 //   baked_ao   the baked occlusion's strength, percent (0 off)
+// Where the bake has the lamps' light (the tunnels'; gpu/baked_ao.h), percent each, none without the file:
+//   lamp_keep  how much of the occlusion's darkening the lamps take back (0 to 100)
+//   lamp_boost how much brighter lamp lit surfaces are (0 to 300; 100: twice as bright at full light)
+//   lamp_focus the lamps' pools: above 100 tighter, below wider (20 to 400; 100 as baked)
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -48,6 +53,7 @@ struct Values {
     uint32_t view = 0;
     float ao = 0;
     long sun = 0;
+    long lamp_keep = 0, lamp_boost = 0, lamp_focus = 100;
     float shade[3] = {kShade[0], kShade[1], kShade[2]};
     uint64_t hide[8] = {};
     int hidden = 0;
@@ -69,7 +75,10 @@ void Set(Values& v, const std::string& line) {
         return;
     }
     const long value = std::strtol(text, nullptr, 0);
-    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 12L));
+    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 13L));
+    else if (name == "lamp_keep") v.lamp_keep = std::clamp(value, 0L, 100L);
+    else if (name == "lamp_boost") v.lamp_boost = std::clamp(value, 0L, 300L);
+    else if (name == "lamp_focus") v.lamp_focus = std::clamp(value, 20L, 400L);
     else if (name == "sun") v.sun = std::clamp(value, 0L, 100L);
     else if (name == "baked_ao") v.ao = float(std::clamp(value, 0L, 100L)) / 100.0f;
     else LOGR("pgr2: lighting tune: no setting named '%s'", name.c_str());
@@ -87,6 +96,8 @@ void Apply(const Values& v) {
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
     gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao;
+    gpu::ao::g_lamp_keep = float(v.lamp_keep) / 100.0f, gpu::ao::g_lamp_boost = float(v.lamp_boost) / 100.0f;
+    gpu::ao::g_lamp_focus = float(v.lamp_focus) / 100.0f;
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones
@@ -100,7 +111,9 @@ void Settle(bool say) {
         else Set(v, line);
     }
     Apply(v);
-    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f, v.sun);
+    if (say)
+        LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%, lamp keep %ld%% boost %ld%% focus %ld%%", g_at.empty() ? "" : " (scheduled)", v.view,
+             v.ao * 100.0f, v.sun, v.lamp_keep, v.lamp_boost, v.lamp_focus);
 }
 
 // on the thread that reads the controller: the schedule's lines for this read take hold

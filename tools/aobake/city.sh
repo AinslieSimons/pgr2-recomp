@@ -35,7 +35,7 @@ if [ -n "$city" ] && [ -f "$iso" ]; then
     for set in ${AO_SETS:-day overcast night}; do
         echo "== $city, $set"
         python3 "$here/tools/lighting/disc/export.py" "$iso" "$city" "$work/$set.bin" "$set"
-        "$here/.local/bin/aobake" "$@" "$work/$set.pre" "$work/$set.bin" ${drives[@]+"${drives[@]}"}
+        "$here/.local/bin/aobake" --lamps "$work/$set.lamps" "$@" "$work/$set.pre" "$work/$set.bin" ${drives[@]+"${drives[@]}"}
         parts+=("$work/$set.pre")
     done
     python3 "$here/tools/lighting/disc/export.py" --merge "$ao/scene_$id.pre" "${parts[@]}"
