@@ -15,6 +15,9 @@ along the walls' feet in the stored one.
   grid's read now keeps its weights from going below 0.
 - **Not yet seen in the game** (it was running). The bake shader compiles on its own. A real gap between two surfaces
   would still show light. Next: demo, then the reporter's corners.
+- Demo, read 6948, stored AO and 16 rays: the bake and per pixel shaders build, nothing looks broken. That view has no
+  recess like the reporter's, so **the seams are still to be seen there.** The far guard rail's smeared stripes are
+  still in the stored AO.
 
 ## 2026-11-26 - the corner order fix seen at the reporter's building (branch global-lighting; not in main)
 Chicago, parked, AO alone, stored (60 fps) and 64 rays a pixel (1 fps), the reporter's screenshots: **the hard-edged
