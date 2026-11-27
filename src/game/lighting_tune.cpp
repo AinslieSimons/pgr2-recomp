@@ -12,6 +12,8 @@
 //   sun_shade     "r g b": the colour in their shade over lit, 0 to 1
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
 //   baked_ao   the baked occlusion's strength, percent (0 off)
+//   ao_rays    experiment: above 0 (to 128), each pixel traces that many rays for its occlusion in place of the stored
+//              grid (gpu/baked_ao.h). Grainy with few, slow with many; baked_ao still sets the strength
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -47,6 +49,7 @@ void SetSun(float strength, const float shade[3], uint32_t debug) {
 struct Values {
     uint32_t view = 0;
     float ao = 0;
+    uint32_t ao_rays = 0;
     long sun = 0;
     float shade[3] = {kShade[0], kShade[1], kShade[2]};
     uint64_t hide[8] = {};
@@ -70,6 +73,7 @@ void Set(Values& v, const std::string& line) {
     }
     const long value = std::strtol(text, nullptr, 0);
     if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 12L));
+    else if (name == "ao_rays") v.ao_rays = uint32_t(std::clamp(value, 0L, 128L));
     else if (name == "sun") v.sun = std::clamp(value, 0L, 100L);
     else if (name == "baked_ao") v.ao = float(std::clamp(value, 0L, 100L)) / 100.0f;
     else LOGR("pgr2: lighting tune: no setting named '%s'", name.c_str());
@@ -86,7 +90,7 @@ unsigned long long g_read = 0;
 void Apply(const Values& v) {
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
-    gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao;
+    gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao, gpu::ao::g_pixel_rays = v.ao_rays;
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones
@@ -100,7 +104,8 @@ void Settle(bool say) {
         else Set(v, line);
     }
     Apply(v);
-    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f, v.sun);
+    if (say) LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, ao_rays %u, sun %ld%%", g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f,
+                  v.ao_rays, v.sun);
 }
 
 // on the thread that reads the controller: the schedule's lines for this read take hold

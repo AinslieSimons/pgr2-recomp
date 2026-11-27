@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-26 - per-pixel ray-traced AO as an experiment (branch global-lighting; not in main)
+Tune file `ao_rays = N` (0, the default: the stored grid). Each baked draw's pixels trace N cosine weighted rays from
+their own place (corners per triangle in a third buffer; the last bake's acceleration structure kept for the frames),
+with the bake's reach and layer rule. No smoothing and no change from frame to frame. A draw joins once its grid is
+baked. (Signature in the shader string on one line: msl.cpp's const goes only on single-line functions.)
+- Demo, read 6948, AO alone, the same frame in three runs (grid, 16, 64 rays): grid and 64 rays look the same there by
+  eye; 16 rays shows a fine grain. **The banded smears on the far guard rail are in all three,** so there they are not
+  the grid's. The demo spot has no large faulty facade: **the reported wedges are still untested.**
+- Read 3328 is not the same frame across runs (the camera sits a little elsewhere), so no pixel differences taken.
+- **Cost, M4 Pro, 2560x1600, GPU ms a frame about read 6948:** grid 16; 16 rays 160 to 390; 64 rays about 1,400.
+  Frames wait for them. A reference only; nowhere near playable as built (a ray per candidate hit through the query
+  loop, every shaded pixel, no reduced resolution, no reuse across frames).
+Next: the reporter's facade in Barcelona, grid against 64 rays.
+
 ## 2026-11-26 - AO's wedges: a finer grid by brute force does not fit (branch global-lighting)
 Report (Barcelona, AO 100 against 0): hard-edged dark wedges on a facade, pale and dark triangles up a corner.
 - **Likely cause, not shown:** a triangle's grid stops at 16 steps along its longest edge. In the play copy's cache for

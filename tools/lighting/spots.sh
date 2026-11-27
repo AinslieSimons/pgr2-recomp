@@ -61,7 +61,7 @@ if [ "${1:-}" = --sweep ]; then
         for i in "${!names[@]}"; do
             at=$((spot + 8 * i))
             # every setting a setup leaves out is the same for all of them
-            printf '@%s %s\n' $at reset $at "view = 0" $at "baked_ao = 60" $at "sun = 0" >> "$tune"
+            printf '@%s %s\n' $at reset $at "view = 0" $at "baked_ao = 60" $at "ao_rays = 0" $at "sun = 0" >> "$tune"
             sed 's/#.*//' "${files[$i]}" | grep '=' | sed "s/^/@$at /" >> "$tune"
             shots="$shots $((at + 6))"
             last=$((at + 6))
