@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - tunnels and AO: the city's lamps can be read from the disc (analysis only; branch global-lighting)
+The reporter: the full Chicago bake looks good, but underground AO takes away the lamps' brightness and impact. From
+their two screenshots (on / off): lamp fittings keep about 35% of their brightness, the ceiling 55%, road and a wall
+70%, rail and sign 98%. AO multiplies the finished colour, the artists' painted lamp light and the fittings included.
+- **LGHT chunk** (pak version 3): u32 count, 56 bytes a light, then the grid. A light: place (3 floats), colour ARGB,
+  reach, fade, +0x18, +0x1C, type (low 5 bits), direction (3 floats), a byte flag, a u32. Loaded by 0x16CFA0 through
+  0x40580 / 0x40490 into the 0x54 byte records at 0x2D97FC; falloff as 0x409E0: whole to reach - fade, then straight to
+  nothing at reach, times the surface's facing term.
+- **Chicago day** (overcast the same count): 267 lights; night 2016. Of day's, 191 have a surface within 8 m above
+  (median 0.23 m above them, ground 3.87 m below): 175 of FFF4C9 reach 6 fade 3 and 14 of FFB75E reach 4.5 fade 3,
+  the tunnel fittings. Median 4.3 m to the nearest other.
+- Round those (points spread over day surfaces within 14 m): 41% within a lamp's reach, 17% facing one at over 0.15 of
+  full, 4% over half; no shadowing counted. So the game's reaches alone are tight; a bake would want them scaled.
+  Triangles whose middle a lamp lights have mean AO 61 of 255 against 129 for the rest (by middles, rough).
+- Not checked: that the reporter's tunnel is among these, and how a lamp-aware term looks.
+Next, if wanted: bake a second value a sample, the lamps' light there (game falloff, a shadow ray each, fittings full),
+and in the shader give AO back where it is high, with an optional brightening; both live in lighting_tune.txt.
+
 ## 2026-11-27 - Chicago's whole city baked from the disc, no driving needed for its geometry (branch global-lighting; not in main)
 Follows the entry below. **Correction to it:** nothing came from RPRM. The u32 after a mesh record's draw entries is not
 part of a vertex's place (0x1196E0 hands it to SetVertexShaderInput; the draws the AO sees go through plain stream
