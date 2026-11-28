@@ -6,12 +6,13 @@
 //   y = sat(BQ2(d) / 2)         the last store after the scaling is turned off: half the filter's value
 // with the state words 7-17 (SetEffectData's 11, from offset 28): g, then each biquad's b0 b1 b2 -a1 -a2, halved.
 // The filters' histories are the DSP's Y memory, x[n-1] x[n-2] y[n-1] y[n-2], y saturated as stored.
-// PGR2_DSP_FX=0 leaves the bins as mixed (the FX-in voices then play the engines clean).
+// Off (Recomp > Game > Engine Distortion, PGR2_DSP_FX=0) leaves the bins as mixed: the FX-in voices play the engines clean.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
 namespace pgr2 {
+extern bool engine_distortion;  // src/common/game_info.cpp
 namespace {
 
 constexpr uint32_t kEngines = 8, kWords = 18;
@@ -29,18 +30,10 @@ struct Biquad {
 
 float g_hist[kEngines][8];  // Y memory: biquad 1's then biquad 2's history
 
-bool On() {
-    static const bool on = [] {
-        const char* e = std::getenv("PGR2_DSP_FX");
-        return !(e && *e == '0');
-    }();
-    return on;
-}
-
 }  // namespace
 
 bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
-    if (effect >= kEngines || words < kWords || !On()) return false;
+    if (effect >= kEngines || words < kWords || !engine_distortion) return false;
     // its first run sets g, until the title writes it (the code at 0x05: bset #0 of the flags, word 7 = 0x370000)
     if (!(st[4] & 1)) {
         st[4] |= 1;

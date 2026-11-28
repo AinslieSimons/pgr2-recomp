@@ -11,7 +11,8 @@
 void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
-extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting;
+extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting,
+    engine_distortion;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -85,6 +86,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_SMOKE"); e) pgr2::smoke_duration = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_DENSITY"); e) pgr2::smoke_density = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0';
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
@@ -126,6 +128,7 @@ uint32_t baked_ao = 60;           // the city's baked ambient occlusion, percent
 uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console's time (100: about 2.6 s); its tail timed at any frame rate (src/game/smoke.cpp)
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
+bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
@@ -218,6 +221,8 @@ const app::GameInfo app::kGame = {
                  "300 by default (100 the console's 50 a wheel): more, smaller puffs of the same smoke, 100 to 400; from the next race."},
                 {"doppler", nullptr, &pgr2::doppler, "Doppler (%)",
                  "100 (real) by default: a car passing the camera drops in pitch as it would in the street; 0 the console's own, milder at speed; 50 or 150 for less or more; at once."},
+                {"engine_distortion", &pgr2::engine_distortion, nullptr, "Engine distortion",
+                 "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
                 {"smoke_physics", &pgr2::smoke_physics, nullptr, "Smoke stirred by cars",
                  "On by default: cars driving through tyre smoke drag it along, push it aside and swirl it; at once."},
                 {"smoke_lighting", &pgr2::smoke_lighting, nullptr, "Smoke lit by the sun",
