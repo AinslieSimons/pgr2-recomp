@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: pitch glides across a mixer block (branch freq-glide, sdk freq-glide; built, not tested, not merged)
+- The game sets voice frequencies at 50 Hz; the mixer applied a new one at the next 1024 frame block, so engine
+  revs and Doppler moved in ~21 ms steps (levels already glided). sdk `runtime/xdk/dsound.cpp`: `Voice::step_was`,
+  and `Render` glides from it to the new step across the block. A fresh voice, a SetFormat / SetBufferData, or a
+  jump past an octave starts at the new step. `XBE_DSOUND_NO_GLIDE=1` gives the old behaviour.
+- Evidence so far: the Mac app builds. No runs yet (none asked for).
+- Next: the race pad WAV with and without the glide (smooth pitch line instead of stairs, click count unchanged),
+  then SMOKE OK (the harness, not the Mac) before fast-forwarding main.
+
 ## 2026-11-27 - object distance setting, 300% by default (branch object-distance, merged into main)
 - The user saw small trackside objects (barrier supports, posts, signs) pop in close to the camera. Cause: each placed
   object model's own draw distance in the city pak (75 m for most small props), cut with no fade at 0x11A543; the
