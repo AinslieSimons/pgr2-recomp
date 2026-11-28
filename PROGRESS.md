@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - the reporter: Time and Weather works; the branch's work committed (branch global-lighting; not in main)
+Confirmed in their own game. Nothing merged or pushed (game and sdk branches both global-lighting). scripts/smoke.sh has
+not been run on this branch: it is for before a fast-forward of main, which has moved on since the branch left it.
+
 ## 2026-11-27 - a Time and Weather setting (branch global-lighting; not in main)
 Asked: an F1 menu switch or a hotkey for day, night and rain (no night Chicago tracks unlocked). F1 > Picture, "Time and
 Weather": Game, Day, Rain, Night (`race_conditions`, kept in pgr2.toml); no hotkey. From the next race loaded.
