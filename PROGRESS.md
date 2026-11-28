@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - correction: the stepped night shadow the reporter meant is on a building, and the lamp bake makes it
+The entry below looked at the road beside the car; the reporter meant the large stepped shadow high on the brick
+building with the lit sign, which goes when the occlusion is off (their two shots, a ratio picture and their own crop).
+(Which of the two shots has the occlusion on was taken the wrong way round below: it is the brighter one.)
+- It is in the lamp term: the wall round it is brightened (keep 100, boost 200) and it is not, a lamp's way to it
+  being blocked. By day's reasoning the lamps are points: one ray, a hard edge, stored at spaced samples (the likely
+  steps). At night their reach is doubled and the wall already carries the artists' painted lamp light.
+- **Not established:** which lamp and what blocks it. A search of the night bake for shadowed walls found many large
+  ones, mostly behind whole walls; it was not narrowed to this building (the reporter's place is not known).
+- Headlights: the occlusion is baked from the still city; it makes no headlight or car shadow. It does scale what the
+  game has drawn on city surfaces, headlight light included.
+Next, if wanted: night lamp settings of its own (much less boost) and soft lamp shadows in the bake.
+
 ## 2026-11-28 - the reporter on the merged build at night: a stepped street lamp shadow by the car, not the AO's
 The reporter: performance good, mostly happy with the night AO, some rough edges; a street lamp's shadow with a stepped
 edge, and perhaps no shadow should be there.
