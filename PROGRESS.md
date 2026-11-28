@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - why the AO barely shows at night: the night city has its own programs (branch global-lighting; not in main)
+Found with view 12 on the still night frame (read 10998, PGR2_NIGHT=1): by matching its colours to the log's draw
+kinds, the far road, buildings and barriers are drawn by programs not in CityProgram (the list is from day demos).
+- **Confirmed** by adding four for one run, since taken out again: 333794E5C9744A29, 5A0A327CD4ED5E8D,
+  246FA498A1EFBB01, 27396AAD136FAA6B. View 1 then shows occlusion on road, kerbs, barriers and buildings where it
+  showed the ordinary picture; draws found at about the same point went from about 3,900 to 7,500. So their pieces
+  are in the night bake as they are. In the normal picture of that very dark frame the change is slight.
+- **Not established:** that these four are all of them (others unlisted in the frame: e.g. 1A3E442329B5F18D,
+  8B1BC713BFCF99F9, 015B7D38498B6649, some of them cars) or all static city; rain's programs; the near road, under a
+  blended layer. In the run 462 world and 2,271 prop draws found nothing.
+- **A fix needs:** the full night (and rain) list, taken by a census checked against the disc's pieces; each set's
+  own values (the merge fault in the entry below); and a look at the lamps' settings at night.
+Next: the reporter's word.
+
 ## 2026-11-27 - Chicago rebaked whole, all sets with lamps; at night the AO barely shows, if at all (branch global-lighting; not in main)
 Asked: the full rebake for night and rain. city.sh with the new kernel (buried within 2 m, lamps):
 - day 364 MB, 735 s, 189 lamps; overcast 544 MB, 1,613 s; night 798 MB, 1,440 s, 2,012 lamps reaching 36.1% of its
