@@ -615,19 +615,34 @@ The disc has no particle or effect data (no file or string names smoke or partic
     - **10 cross talk** (adds into speaker bins 0, 1 from bins 6, 7 and 4, 5 from 8, 9):
       L' = L + LP(-0.058 R'[n-11]), R' = R + LP(-0.058 L'[n-11]), LP a one-pole low pass (0.924), 11 samples about
       0.23 ms.
-    - **11-14 capture** (bins 27-30): every 7th sample (about 6.9 kHz) x 0.489 x 9, DMAed to a 640 word ring in
-      host memory; no sound out.
+    - **11-14 voice chat capture** (bins 27-30): every 6th sample (8 kHz) x 0.489 x 9, DMAed to a 640 word ring
+      in host memory; no sound out.
   - **[PGR2]** Engines: each car's voice sends to its own FXSEND, mix bins 11-16 at 0 mB (speaker bins often -10000,
     so today they play dry through the send fallback). SetEffectData(effect, offset 28, 44 bytes) many times a second:
     word 0 g (a per-car constant 0x2DD2F1 to 0x40C878), words 1-5 biquad 1 (b0 from 0x400000 up with the engine: a peak
     that follows the engine, about +3.5 dB at 800 Hz to +6 dB at 220 Hz), words 6-10 biquad 2, fixed (0x400000
-    0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC). How bins 11-18 reach the speakers after the effect is
-    not found: no effect or kernel step mixes them in; the kernel sends them to host memory (0xB000), so a voice
-    reading that memory (an FX-in buffer) would play them back. The race radio (effect send 14 = bin 25 alone, see above) has the
-    same problem: no effect passes bin 25 on, so on the console it too comes back by that path, which also carries the
-    music volume. Check PGR2's buffer creations and their flags before
-    porting. Adding a tanh drive at the send's full level (2026-11-07) made a race 5-10x louder and clipped: the
-    console's output is a clip at a fixed level of about g/2, not the send's level.
+    0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC).
+  - **[PGR2]** The engines' way back to the speakers (traced 2026-11-28): one **FX-in buffer** per engine slot n
+    (0x122CC0): DirectSoundCreateBuffer with flags 0x100000, no data or format, dwInputMixBin (DSBUFFERDESC +0x14)
+    11 + n. Before it, IDirectSound_SetMixBinHeadroom(11 + n, 2). It gets 7 mix bins, speakers 0-5 and the reverb
+    bin 10, all at -10000 to start, volume 0, headroom 0. Its update (0x122F50) evaluates the engine's curves into the
+    effect parameters (the object at +0x5C, written with SetEffectData), sets its volume from a curve (+0x80,
+    2000 log10 in mB, silenced while 0x4863C0 is set and 0x2919D3 clear), and sets the 7 bin volumes from the car's
+    panner (+0x54: floats +0x10 FL, +0x14 FR, +0x20 C, +0x24 LFE, +0x18 BL, +0x1C BR, +0x28 reverb, each times the
+    gain curve +0x84); with no panner, a constant on every speaker and LFE and reverb off. The kernel's DMA of bins
+    11-30 to host memory each frame is what these voices play. So on the console an engine is heard only as:
+    engine voices -> bin 11 + n (0 mB, bin headroom 2) -> effect n -> its FX-in voice -> speakers at the car's panned
+    levels and the reverb send.
+  - **[PGR2]** The HLE today (dsound.cpp NewBuffer) makes the FX-in buffer a voice with no data, so it never plays and
+    the game's per-car panning, volume and reverb send for the engines are lost. The engine voices' sends are played
+    dry through the send fallback instead, at 0 mB, and only while none of their own speaker bins is audible. That
+    fallback can switch on and off as those bins move, a level jump of 10 dB or more: a likely cause of engines
+    cutting in and out in some views. Adding a tanh drive at the send's full level (2026-11-07) made a race 5-10x
+    louder and clipped: the console's level is the clip's fixed g/2, then the FX-in voice's own levels.
+  - **[PGR2]** Bins 27-30 (effects 11-14) feed Xbox Live voice: 0x16A3C0 sets up 8000 Hz 16 bit mono and sets those
+    bins' headroom to 0. Bins 23 and 24 (the race radio's, mix bin 24 as the HLE logs it) are read only by the level
+    meter (effect 8). No FX-in buffer takes them: the only FX-in creation is 0x122CC0, for bins 11-18. How the
+    console plays the radio is still open; the HLE's dry fallback plays it today.
   - **[PGR2]** Reverb: mix bin 10 is the reverb send (about 200 voice setups, mostly -2000 to -3000 mB).
     IDirectSound_SetI3DL2Listener from 0x12E810 and 0x12EB35 with presets at 0x28F788 (48 bytes, DSI3DL2LISTENER):
     0 off (room -10000), 1 (room -1000, decay 1.49 s, HF ratio 0.54, reflections -2560 mB at 0.162 s, reverb -613 mB
