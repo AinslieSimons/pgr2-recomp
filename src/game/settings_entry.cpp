@@ -42,7 +42,7 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting;
-extern uint32_t smoke_duration, smoke_density, doppler;
+extern uint32_t smoke_duration, smoke_density, doppler, race_conditions;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
 namespace {
@@ -167,6 +167,10 @@ const std::vector<Row> kPicture = {
      [] { return uint32_t(full_textures); },
      [](uint32_t i) { full_textures = i != 0; }},
 #ifdef __APPLE__
+    {u"Time and Weather", u"Every race's, on any track. Game leaves it to each race. From the next race you load.",
+     [] { return Choices{u"Game", u"Day", u"Rain", u"Night"}; },
+     [] { return std::min<uint32_t>(race_conditions, 3); },
+     [](uint32_t i) { race_conditions = i; }},
     {u"Ambient Occlusion", u"Shade where the city's surfaces meet, ray traced in the background as streets are first seen.",
      [] { return Choices{u"Off", u"25%", u"50%", u"60%", u"75%", u"100%"}; },
      [] { return Nearest(kAoStrength, baked_ao); },

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - a Time and Weather setting (branch global-lighting; not in main)
+Asked: an F1 menu switch or a hotkey for day, night and rain (no night Chicago tracks unlocked). F1 > Picture, "Time and
+Weather": Game, Day, Rain, Night (`race_conditions`, kept in pgr2.toml); no hotkey. From the next race loaded.
+- Tested with PGR2_CONDITIONS 0 to 3, muted starts as far as the first demo's city: logs day (clear), rain (weather 2,
+  scene ...108) and night (time 1, scene ...208). The menu row itself was not looked at on screen; not tried in a
+  player's race, a career event or system link.
+- The reporter's night screenshots (AO on and off, Chicago): the road's lamp light looked wrong to them at first, but is
+  much the same in both; they take it to be the game's own.
+Next: the reporter's look.
+
 ## 2026-11-27 - AO at night: the night city's programs, and a bake file for each set (branch global-lighting; not in main)
 Asked: full night support with a file a set.
 - **Census** (a build for the run only: every solid draw named, matched against the paks of the demos' three cities,

@@ -633,6 +633,7 @@ X86_FUNC(sub_00177C70) {
 // pass draws every other face, and each face still changes 30 times a second, as on the console. reflection_every_frame
 // (PGR2_CUBE_ALL=1) draws them all.
 namespace pgr2 { extern bool reflection_every_frame, g_extra_cube, g_mirror_pool_pass; }
+namespace pgr2 { extern uint32_t race_conditions; }
 X86_FUNC(sub_00179290) {
     const bool all = pgr2::reflection_every_frame;
     static uint32_t pass = 0;
@@ -698,6 +699,12 @@ X86_FUNC(sub_000F14E0) {
         if (on) LOGR("pgr2: PGR2_NIGHT=1, every race at night");
         return on;
     }();
+    // the setting (race_conditions): the pair the three choices stand for, over the race's own. Clear by night
+    if (const uint32_t chosen = pgr2::race_conditions; chosen >= 1 && chosen <= 3) {
+        kernel::W32(0x383188, chosen == 3 ? 1 : 0);
+        kernel::W32(0x383184, chosen == 2 ? 2 : 0);
+        LOGR("pgr2: time and weather chosen: %s", chosen == 1 ? "day" : chosen == 2 ? "rain" : "night");
+    }
     if (night) kernel::W32(0x383188, 1);
     static const long weather = [] {
         const char* e = std::getenv("PGR2_WEATHER");

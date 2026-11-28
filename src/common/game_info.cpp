@@ -18,7 +18,7 @@ extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
 extern bool water_area_cull;
-extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
+extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler, race_conditions;
 void InstallBakedAo();  // src/game/baked_ao.cpp
 void InstallLightExport();  // src/game/light_export.cpp
 void InstallLightingTune();  // src/game/lighting_tune.cpp
@@ -80,6 +80,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_TRACED_RANGE"); e) pgr2::traced_range = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_TRACED_RAY"); e) pgr2::traced_ray = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_BAKED_AO"); e) pgr2::baked_ao = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_CONDITIONS"); e) pgr2::race_conditions = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_STREET_SHADOWS"); e) pgr2::street_light_shadows = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_STREET_REACH"); e) pgr2::street_light_reach = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CONE_LIGHTING"); e) pgr2::cone_lighting = *e == '1';
@@ -126,6 +127,7 @@ uint32_t reflection_range = 0;    // its object range: 0 the console's (a tenth)
 bool reflection_every_frame = true;   // every cube face every frame above 30, not each at 30 a second (src/game/hooks.cpp)
 bool car_cubes = true;            // a reflection cube of its own for every other car
 uint32_t baked_ao = 60;           // the city's baked ambient occlusion, percent as baked, 0 off; Metal (src/game/baked_ao.cpp)
+uint32_t race_conditions = 0;     // every race's time and weather: 0 as the game picks, 1 day, 2 rain, 3 night (src/game/hooks.cpp)
 uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console's time (100: about 2.6 s); its tail timed at any frame rate (src/game/smoke.cpp)
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
@@ -213,6 +215,8 @@ const app::GameInfo app::kGame = {
                  "On by default: cones are shaded by the sun with shadows as dark as the buildings', and at night lit by the street lights and your headlights and cast shadows from the lamps; off, as the console (flat, faint shadows by day, none at night); at once."},
                 {"baked_ao", nullptr, &pgr2::baked_ao, "Baked ambient occlusion (%)",
                  "60 by default, 0 off: the city's ambient occlusion, ray traced in the background as streets are first seen and kept in metalcache/ao; macOS (Metal) only; at once."},
+                {"race_conditions", nullptr, &pgr2::race_conditions, "Time and weather",
+                 "0 (default) as the game picks for each race; 1 day, 2 rain, 3 night, on every track, those not unlocked at that time too; from the next race you load."},
                 {"smoke_duration", nullptr, &pgr2::smoke_duration, "Tyre smoke duration (%)",
                  "100 by default (the console's, about 2.6 s): how long tyre smoke and dust last, 50 to 300; its fade the same at any frame rate; more particles from the next race."},
                 {"smoke_density", nullptr, &pgr2::smoke_density, "Tyre smoke particles (%)",

@@ -116,6 +116,13 @@ Overlapping shadows take one darkening: `src/game/draw_filter.cpp` gives each sh
 
 `src/game/planar_water.cpp`, the `planar_water` setting (on by default, F1 > Game): the scene is drawn a second time, mirrored, where water reaches the renderer. FINDINGS.md, "Water reflections", has the method and costs.
 
+## Time and weather
+
+F1 > Picture, "Time and Weather" (`race_conditions`; `PGR2_CONDITIONS` for tests): Game, Day, Rain or Night for every
+race on any track, over what the race would pick (written to 0x383188 and 0x383184 after its setup, 0x0F14E0). It takes
+effect at the next race loaded, as the city's set loads with it; the attract demo's too. `PGR2_NIGHT` and
+`PGR2_WEATHER` still override it.
+
 ## Baked ambient occlusion
 
 `gpu/baked_ao.{h,mm}` and `src/game/baked_ao.cpp`, the `baked_ao` setting (percent of the occlusion as baked, 60 by default,
