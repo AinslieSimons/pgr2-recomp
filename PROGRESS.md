@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - the reporter on the merged build at night: a stepped street lamp shadow by the car, not the AO's
+The reporter: performance good, mostly happy with the night AO, some rough edges; a street lamp's shadow with a stepped
+edge, and perhaps no shadow should be there.
+- Their two shots (AO on and off), brightened: the shadow beside the car has the same shape and edge in both. It follows
+  the car; it is taken to be the port's street light car shadow (src/game/night_shadows.cpp, unchanged by this branch).
+- From that code: each lamp's shade is worked out from that lamp and the car's ambient alone, to the 4th power (to match
+  the console's layered hull); lamps cast from twice their radius (street_light_reach 200); shadows compound. So one
+  far lamp among many can darken as if it were the only light (reasoned from the code, not measured at their spot).
+- The steps' cause not established. A guess: the map's pixels stretched along the road under a low, far lamp, with a
+  hard edge. Slots are the game's map size (65 of them logged, so 1024 across) at 1.25.
+Next, if wanted: weigh each lamp's shadow by its share of the lamp light there, fade low far ones, soften the edge.
+
 ## 2026-11-28 - main merged into global-lighting (branch global-lighting; main unchanged)
 Asked. main's 7 commits (cones and AO matched by microcode hash, cone shadows' shape and slope, Object Distance, two
 rows to Picture); sdk the same on both sides before.
