@@ -11,7 +11,7 @@
 void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
-extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting;
+extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting, flags_always_wave;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -81,6 +81,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_STREET_SHADOWS"); e) pgr2::street_light_shadows = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_STREET_REACH"); e) pgr2::street_light_reach = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CONE_LIGHTING"); e) pgr2::cone_lighting = *e == '1';
+    if (const char* e = std::getenv("PGR2_FLAGS_ALWAYS_WAVE"); e) pgr2::flags_always_wave = *e == '1';
     if (const char* e = std::getenv("PGR2_SMOKE"); e) pgr2::smoke_duration = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_DENSITY"); e) pgr2::smoke_density = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
@@ -109,6 +110,7 @@ uint32_t car_detail = 2;  // 0 the console's, 1 high, 2 highest (src/game/detail
 bool mirror_detail = true;  // the mirror sees and draws as the main view does (src/game/detail.cpp)
 bool mirror_light_pool = true;  // at night the mirror's road lit from its own view (src/game/mirror_pool.cpp)
 bool tree_detail = true;  // trees at full detail at any distance (src/game/detail.cpp)
+bool flags_always_wave = true;  // the hanging flags keep waving however small they are on screen (src/game/flags.cpp)
 bool planar_water = true;  // water reflects the world in its plane (src/game/planar_water.cpp)
 bool water_area_cull = true;  // the reflection draws only what the visible water can show
 uint32_t water_scale = 100;  // the reflection's size, percent of the frame's
@@ -173,6 +175,8 @@ const app::GameInfo app::kGame = {
                  "On by default: at night the road in the rear view mirror is lit by the street lights and the headlights of the cars behind, as the main view's road is (the console lights it from the main view); draws the night light pass a second time in the views with a mirror; at once."},
                 {"tree_detail", &pgr2::tree_detail, nullptr, "Full tree detail",
                  "On by default: trees keep all their leaves and their fullest shape at any distance; may cost frame rate where there are many; at once."},
+                {"flags_always_wave", &pgr2::flags_always_wave, nullptr, "Flags wave at any distance",
+                 "On by default: the hanging flags keep waving however far away they are; off, as on the console, a flag small on screen stops in its last shape; at once."},
                 {"planar_water", &pgr2::planar_water, nullptr, "Water reflections",
                  "On by default: water mirrors the city and cars around it, rather than a fixed picture of the city; draws the scene a second time where water is in view, so may cost frame rate there; at once."},
                 {"water_area_cull", &pgr2::water_area_cull, nullptr, "Water reflection area culling",

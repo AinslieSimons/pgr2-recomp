@@ -232,6 +232,7 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   screen holds its last shape. A new one (0x116800) is a flat grid stepped 20 times. For Chicago's 2.7 m flags, with a
   width of 640 and a scale of 1.06 to 1.18, that is about 120 to 140 m: worked out, not measured (+0x130 was not logged;
   the scales are the main view's as logged elsewhere). The Draw Distance and Object Distance settings do not enter into it.
+  The step calls rand() (0x1B2944). `src/game/flags.cpp` (`flags_always_wave`, on by default) steps them all.
 - **[PGR2] Textures on the disc and the hanging flags** (2026-11-27, branch chicago-flag). A city pak (`.pak_day` etc.)
   is "INDX", u32 0, u32 size, u32 chunk count, then 16 bytes a chunk (tag, version, size, file position). TEX: 12 bytes of
   zeros, u32 count, 48 bytes a texture: name[32]; +0x20 flags (0x04 and 0x10 as 0x107080 reads them), +0x21 low nibble the

@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - Flag Animation setting: flags wave at any distance (branch chicago-flag)
+- The user saw far flags stiff and level until the car came near, and asked for a setting after the cause was found
+  (FINDINGS.md, "When the hanging flags wave"). `src/game/flags.cpp`: the draw (0x3DD90) leaves each flag's step byte set.
+  The step calls rand(), so a step the console would not make runs on a seed of the flags' own and the game's is put back.
+- Setting: Options > General Options > Recomp > Performance > Flag Animation (Console, Always; default Always),
+  `flags_always_wave`, `PGR2_FLAGS_ALWAYS_WAVE`. On Performance because Detail's 10 rows are taken.
+- Measured (temporary timing, muted demo input up to read 9900, one run each): the Chicago load's 41 flags all stepped
+  every update with it on, 0 to 5 a window's average with it off; the step's time on the game thread 0.52 to 0.70 ms a
+  update mean on (worst 0.86), 0.007 to 0.059 off. A load with 12 flags: about 0.12 to 0.22 ms on. A first version took a
+  flag drawn twice a frame for the console's own and lent it no seed; fixed and the on run repeated.
+- Not checked: the menu row on screen, the far flags by eye, that the game's rand() sequence is unchanged (by the code
+  only), the full five demos, frame rate, other cities beyond these loads, Windows.
+
 ## 2026-11-28 - the Chicago flag's folds made stronger (branch chicago-flag)
 - The user after driving past it: "the flags looked okay, they didn't have any folds or shadows on them". The script's two
   soft waves are now broad folds and six creases, each a shadow beside a lit ridge; blue toned down. In the script's own
