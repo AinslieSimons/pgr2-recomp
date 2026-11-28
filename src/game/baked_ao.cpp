@@ -3,6 +3,7 @@
 #include "gpu/baked_ao.h"
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <unordered_set>
 
@@ -35,7 +36,26 @@ uint32_t CityScene() {
     return (kernel::R32(kCity) + 1) | set << 8;
 }
 
+// what the shader does with the lamps' light (gpu::ao::g_lamp_*): one look by day and in rain, one at night, the race's
+// own in force. keep, boost, focus
+std::atomic<float> g_looks[2][3] = {{1.0f, 2.0f, 1.0f}, {1.0f, 0.5f, 1.0f}};
+std::atomic<int> g_look{0};  // 0 day and rain, 1 night
+
+void UseLook() {
+    const auto& l = g_looks[g_look.load(std::memory_order_relaxed)];
+    gpu::ao::g_lamp_keep = l[0].load(), gpu::ao::g_lamp_boost = l[1].load(), gpu::ao::g_lamp_focus = l[2].load();
+}
 }  // namespace
+
+void SetLampLook(bool night, float keep, float boost, float focus) {
+    auto& l = g_looks[night];
+    l[0] = keep, l[1] = boost, l[2] = focus;
+    UseLook();
+}
+
+void GetLampLook(bool night, float out[3]) {
+    for (int i = 0; i < 3; i++) out[i] = g_looks[night][i].load();
+}
 
 // The city's vertex programs, by their microcode's hash. Their handles are guest addresses and move with the game's memory
 // layout: the list was of handles (B1001B61 and its kin) until they had all moved down by 0x400 and no draw matched
@@ -174,7 +194,11 @@ bool CityDraw(const gpu::State& s) {
         if (told.insert(s.vs_handle).second) LOGR("pgr2: baked ao: city program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)s.vs->hash);
     }
     const uint32_t scene = CityScene();
-    if (scene != props.scene) props.scene = scene, props.have = false, props.places.clear();  // ids go on rising
+    if (scene != props.scene) {
+        props.scene = scene, props.have = false, props.places.clear();  // ids go on rising
+        g_look = (scene >> 8) == 2;
+        UseLook();
+    }
     SeeCity(s);
     gpu::ao::g_scene.store(scene, std::memory_order_relaxed);
     return true;
@@ -251,9 +275,10 @@ void InstallBakedAo() {
     gpu::ao::g_facing = CityFacing;
     gpu::ao::g_cross_clockwise = CityCrossClockwise;
     gpu::ao::g_prop = PropDraw;
-    // where the bake has the tunnel lamps' light (tools/aobake --lamps): as chosen by eye in a Chicago tunnel by day,
-    // all of the occlusion's darkening given back where the light is full, and three times as bright there
-    gpu::ao::g_lamp_keep = 1.0f, gpu::ao::g_lamp_boost = 2.0f, gpu::ao::g_lamp_focus = 1.0f;
+    // where the bake has the lamps' light (tools/aobake --lamps), by day as chosen by eye in a Chicago tunnel: all of the
+    // occlusion's darkening given back where the light is full, and three times as bright there. At night, where the city's
+    // painted light already shows its lamps and the bake has two thousand of them, much gentler: half as bright again
+    UseLook();
     SetBakedAo(baked_ao);
 }
 

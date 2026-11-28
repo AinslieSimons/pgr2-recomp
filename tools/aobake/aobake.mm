@@ -2,7 +2,8 @@
 // caches (scene_<id>.bin) and the lists of what a whole bake lacked (scene_<id>.missed.bin). Every collected mesh is
 // there for every other to be occluded by, and each triangle keeps only the detail its occlusion needs. Writes
 // scene_<id>.pre, which the game loads where the scene begins (gpu/baked_ao.h). The files hold the game's geometry:
-// each player makes them from their own copy; never commit or share them.
+// each player makes them from their own copy; never commit or share them. Exit 3: written, but more than the game's
+// buffers hold.
 //
 //   aobake [options] out.pre in.bin [in.bin ..]
 //     --texel M      metres a step along a triangle's longest edge (0.25)
@@ -96,7 +97,12 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "aobake: %s is no collected bake\n", files[i].c_str());
                 return 1;
             }
-            if (!whole) std::fprintf(stderr, "aobake: %s ends in a cut off record, or is of another format: %zu meshes taken\n", files[i].c_str(), one.size());
+            // another format (a cache from before the records' last field) parses as a record or two and then nonsense
+            if (!whole && one.size() < 3) {
+                std::fprintf(stderr, "aobake: %s is of another format: left out\n", files[i].c_str());
+                continue;
+            }
+            if (!whole) std::fprintf(stderr, "aobake: %s ends in a cut off record: %zu meshes taken\n", files[i].c_str(), one.size());
             // in the order of their keys: the same bake from the same files every time
             std::map<uint64_t, Mesh*> ordered;
             for (auto& [content, m] : one) ordered[content] = &m;
@@ -206,6 +212,6 @@ int main(int argc, char** argv) {
         std::printf("\nthe game holds %.0f%% of %zu triangles and %.0f%% of %zu values%s\n", 100.0 * double(grids) / double(kTriCapacity),
                     kTriCapacity, 100.0 * double(stats.values) / double(kValCapacity), kValCapacity,
                     grids > kTriCapacity || stats.values > kValCapacity ? ": TOO MUCH, some would go without" : "");
-        return 0;
+        return grids > kTriCapacity || stats.values > kValCapacity ? 3 : 0;
     }
 }

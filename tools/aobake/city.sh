@@ -20,7 +20,12 @@ city=
 id=$1
 ao=$(cd "$2" && pwd)
 shift 2
-pgrep -x PGR2 >/dev/null && { echo "quit the game first"; exit 1; }
+# only the game whose folder this is must be shut (another copy's runs, a test's, are no matter)
+game=$(dirname "$(dirname "$ao")")
+for pid in $(pgrep -x PGR2 || true); do
+    at=$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+    [ "$at" = "$game" ] && { echo "quit the game in $game first"; exit 1; }
+done
 # a set's file number, as the game names its scene (src/game/baked_ao.cpp)
 number() {
     case $1 in day) printf %08X "$id" ;; overcast) printf %08X $((id + 0x100)) ;; night) printf %08X $((id + 0x200)) ;;

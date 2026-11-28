@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - soft lamp shadows, gentler lamps at night, day tunnel lamps elsewhere, a bake of every city (branch global-lighting)
+Asked: the fixes, before baking every city (MACOS.md has how each works).
+- Soft shadows: a lamp is a 0.6 m ball, 16 rays. Night's look: keep 100, boost 50 (day and rain unchanged: 100, 200,
+  100); night_lamp_* in lighting_tune.txt. Day and rain take covered night lamps where they have under 20 of their own:
+  Moscow 212, Yokohama 76, Hong Kong 37, Edinburgh 15; Chicago's 189 as before (byte for byte).
+- all.sh bakes every set of every city, resumes, reports failures and too-large sets; city.sh now only wants the game
+  of the AO folder shut; aobake leaves out a cache of the old format and exits 3 when over the buffers.
+- Test bakes: Hong Kong by all.sh, 3 sets in 29 min (296, 252, 330 MB; at most 19% of the value room); run again, all
+  skipped. Chicago night 1,707 s (1,591 before), 910 MB, 51% of the room; day 746 s (716), 364 MB.
+- Demos with the game's own looks, Hong Kong and Chicago, night and day: no steps or wedges seen; night a little
+  brighter than without (mean +3 to +15%). A test camera under a Hong Kong overpass by day (borrowed lamps): lit, soft.
+- Not checked: **the reporter's building shadow**; Chicago rain with soft shadows (not rebaked); the other cities.
+  A shorter night reach was not tried.
+Next: the reporter's look; then all.sh into their copy (estimate for all: 5 to 6 hours).
+
 ## 2026-11-28 - can every city be baked? Surveyed from the disc; nothing baked (branch global-lighting)
 Asked, ahead of the gentler night settings: AO for every city, and what the tool needs first.
 - All 11 disc cities, all 3 sets, export (19 s in all): 6,871 to 16,828 meshes, 0.41 to 0.99M triangles a set, no

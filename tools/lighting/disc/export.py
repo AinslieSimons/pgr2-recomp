@@ -173,6 +173,22 @@ def lamps(pak, meshes, time):
     return out
 
 
+# fewer covered lamps than this in a day or overcast file: the city's tunnels have theirs in the night file alone
+FEW_LAMPS = 20
+
+
+def with_night_lamps(found, night_pak, meshes):
+    """a day or overcast set's lamps, with those of the city's night file that hang under one of this set's surfaces
+    where the set's own are next to none: most cities list no lamp by day (Chicago does: its 189 covered ones are all in
+    its night file too)"""
+    if len(found) >= FEW_LAMPS:
+        return found
+    night = lamps(night_pak, meshes, "night")
+    night = [lamp for lamp, under in zip(night, covered([lamp[:3] for lamp in night], meshes)) if under] if night else []
+    near = lambda p: any(sum((a - b) ** 2 for a, b in zip(p[:3], q[:3])) < 0.25 for q in found)
+    return found + [lamp for lamp in night if not near(lamp)]
+
+
 def main():
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
@@ -180,6 +196,7 @@ def main():
     time = sys.argv[4] if len(sys.argv) == 5 else "day"
     with open(iso, "rb") as f:
         pak = disc_file(f, f"Game/Areas/{city}.pak_{time}")
+        night_pak = disc_file(f, f"Game/Areas/{city}.pak_night") if time != "night" else None
     meshes, count = city_meshes(pak)
     with open(path, "wb") as f:
         f.write(b"XBEAOBK1" + struct.pack("<Q", 0))
@@ -188,6 +205,8 @@ def main():
             # not baked: no values, an empty grid; seen from no place in particular; one sided, turned against the winding
             f.write(struct.pack("<QIII", content, n, 0, 0) + data + bytes(n) + struct.pack("<3fiQ", 0, 0, 0, -1, 0))
     found = lamps(pak, meshes, time)
+    if night_pak:
+        found = with_night_lamps(found, night_pak, meshes)
     with open(os.path.splitext(path)[0] + ".lamps", "w") as f:
         f.write("".join("%.4f %.4f %.4f %.3f %.3f\n" % lamp for lamp in found))
     print(f"export: {len(found)} lamps")
