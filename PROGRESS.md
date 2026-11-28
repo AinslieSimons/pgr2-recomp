@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: the engine fuzz measured (branch resample; capture tools)
+- The user heard a slight fuzz on the distorted engine, the same with Hermite and linear resampling, worse in external
+  views. A capture (`XBE_DSOUND_FX_WAV`, `PGR2_DSP_LOG`, `XBE_AUDIO_WAV`; `.local/dsp/tools/fx_capture.py`) of a race,
+  external view then bumper from 30 s: no step at the mixer's block edges (3 of 3180 large steps, the same share as
+  anywhere), energy above 12 kHz -49 dB of all (not aliasing), the clip driven alike in both views (35-57% of samples,
+  peak into it 0.15-0.19), the mix's peak -1.3 dBFS. What changes is the game's own level for the FX-in voice: 0.37-0.43
+  in the external view, 0.20-0.26 in the bumper view, while the engine voices' clean copy stays at 0.06-0.11. So the
+  fuzz is the DSP's hard clip itself, louder outside the car because the game makes the distorted voice louder there.
+  Not checked against a console: the drive depends on reading SetMixBinHeadroom 2 as a quarter.
+- The capture's camera field (manager +0xBA8) read 0 throughout: not the view; fix the address before using it.
+
 ## 2026-11-28 - audio: 4 point Hermite resampling (branch resample, sdk resample; built, not heard)
 - T3. sdk dsound.cpp: every voice's sample between two frames is a Catmull-Rom cubic through the frames either side
   instead of a straight line, fetched across stream packets and loop ends by the same rules as the next frame (a
