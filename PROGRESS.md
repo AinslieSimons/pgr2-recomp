@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: the DSP effects image decrypted and read (branch dsp-read; docs only)
+- T6 stages A and B of the audio plan, code only, no runs. `6WayDistortion.bin` decrypts with dsound's own scheme
+  (a 64 bit LFSR from a fixed key, a per-effect seed table): every word then has a zero top byte and disassembles as
+  DSP56300. The GP kernel (XBE 0x1F6FC0, plain) loads code to P:0x171 and state to X:0x80 and calls the chain.
+  Local tools (`.local/dsp/tools`: an XISO reader, the decryptor, a fresh DSP56300 disassembler); no data committed.
+- Read: effects 0-7 are filter, hard clip (16x, then gain g), filter, at a fixed level of about g/2; 8 is a level
+  meter (not the radio); 10 the cross talk canceller; 11-14 capture bins 27-30 to host memory; 9 the I3DL2 reverb.
+  FINDINGS "Sound" has the detail.
+- Open, needed before porting (stage C): how the engines' processed bins (11-18) reach the speakers. Nothing in the
+  image or kernel mixes them in; the kernel DMAs bins 11-30 to host memory every frame, so look for a buffer that
+  plays that memory (FX-in) and its level.
+
 ## 2026-11-28 - audio: pitch glides across a mixer block (branch freq-glide, sdk freq-glide; merged into main)
 - The game sets voice frequencies at 50 Hz; the mixer applied a new one at the next 1024 frame block, so engine
   revs and Doppler moved in ~21 ms steps (levels already glided). sdk `runtime/xdk/dsound.cpp`: `Voice::step_was`,
