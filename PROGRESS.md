@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - can every city be baked? Surveyed from the disc; nothing baked (branch global-lighting)
+Asked, ahead of the gentler night settings: AO for every city, and what the tool needs first.
+- All 11 disc cities, all 3 sets, export (19 s in all): 6,871 to 16,828 meshes, 0.41 to 0.99M triangles a set, no
+  unreadable draw, no bad coordinate, no lamp outside its city. Kinds left out include 4, 10 and 17, not in Chicago.
+- Older partial drive caches (day programs only), share of triangles in the disc export, any set: Moscow 93%,
+  Barcelona 94%, Washington 89%, Florence 94%, Hong Kong 90%, Sydney 87% (74% before kind 2).
+- **Day lamps are all but Chicago's alone:** LGHT by day has point lamps only in Chicago (263, 189 covered), Yokohama
+  (10, 9) and Stockholm (1, 0). So elsewhere tunnels would get the dark occlusion with nothing given back. All of
+  Chicago's 189 and Yokohama's 9 are also in their night files; night lamps under a surface: Moscow 212, Barcelona 213,
+  Florence 197, Sydney 106, Yokohama 76, Washington 57, Hong Kong 37, Edinburgh and Stockholm 15, Nurburgring none
+  (it has no night lamps). Taking those for day is untried.
+- Without drives: no props, and none of the meshes the game makes as it runs (some guard rails among them).
+- Programs were censused in Washington, Chicago and Hong Kong only; only Chicago has been looked at in game.
+- The game deletes old live caches: copies in .local/lighting/collect/saved-caches-2026-11-28 (older format ones
+  aobake cannot read; the reporter's newer Yokohama ones it can).
+- Rough estimate, not measured: 33 files, 3 to 8 hours, 12 to 20 GB (111 GB free); a race loads one.
+Needed first: the night lamps' change (it changes the bake), day tunnel lamps from the night file, a batch script that
+resumes and stops on a full buffer, and a look at each city (PGR2_ROUTE).
+
 ## 2026-11-28 - correction: the stepped night shadow the reporter meant is on a building, and the lamp bake makes it
 The entry below looked at the road beside the car; the reporter meant the large stepped shadow high on the brick
 building with the lit sign, which goes when the occlusion is off (their two shots, a ratio picture and their own crop).
