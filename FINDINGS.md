@@ -598,24 +598,56 @@ The disc has no particle or effect data (no file or string names smoke or partic
     camera velocity (a one-frame difference of its position) into the manager; 0x11F460 puts the car's into its audio
     object (+0x280 position, +0x290 velocity); 0x129010 makes the listener ([manager+0x2CC]: +0x18C position, +0x19C
     velocity) from the camera. The mixer plays SetFrequency, so this Doppler was heard all along.
-  - **[PGR2]** Effects image `D:\data\audio\6WayDistortion.bin` (XAudioDownloadEffectsImage), 15 effects, no names:
-    0-7 alike (code 0x154, state 0x9C bytes), 8 small, 9 large (0x5CC60 bytes of delay memory: the I3DL2 reverb),
-    10, and 11-14 alike (0xA00 bytes of delay each); 8 and 10-14 never get SetEffectData.
+  - **[PGR2]** Effects image `D:\data\audio\6WayDistortion.bin` (XAudioDownloadEffectsImage, 21420 bytes), read
+    2026-11-28 (code only; tools and decrypted words in `.local/dsp`, not committed). Layout: 0x800 zero bytes, a
+    header (+0x804 code words 0x9EF, +0x808 state offset 0x2FD4, +0x80C state words 0x85E, +0x810 load flags 3), the code
+    from 0x818, the plain state blocks from 0x2FD4, then DSEFFECTIMAGEDESC at 0x514C (count 15, scratch 0x60000, 15 maps
+    of code/state/Y memory/scratch offset and size), then 15 x 8 bytes of per-effect seeds.
+    - **Encryption** (dsound 0x1EFA36): a 64 bit LFSR (0x1F5247: shift right, feedback x0^x2^x3^x63 into bit 63) from
+      the fixed key 0x7FA49BCA:49DE12BA stepped 81 times (0x1F52C0) gives K. The seed table is decrypted with IV K, each
+      effect's code with its seed as IV: out[i] = K[i&7] ^ lfsr_low_byte ^ (in[i] - K[i&7]*IV[i&7]), the LFSR restarted
+      from K for every call (0x1F52ED). The result is plain DSP56300 code (every top byte 0). The state is not encrypted.
+    - **The GP kernel** (0x1EF9C1 copies 0x5CC bytes from XBE 0x1F6FC0 to P:0, plain): a frame loop that waits for the
+      frame (x:$ffffc5 bit 1), calls the effects at P:0x171 (`jsr $171`), then DMAs. On a load it DMAs the header to
+      X:0-5, the code to P:0x171 (DMA address 0x2971) and the state to X:0x80. The effects run in index order, each
+      `bsr body; bra next`. Output: six DMAs from X:0x1400 + bin x 0x20, bins 0-5 (table at P:0xCC, AC-3 order
+      FL C FR BL BR LFE). Every frame it also DMAs bins 11-30 (X:0x1560, 0x280 words) out to the image's host memory
+      at 0xB000.
+    - **Addresses:** effects read X:0x1400 + bin x 0x20 and write X:0xC00 + bin x 0x20. The image only hangs together
+      if the two are the same bins: the engines then process their bin in place, the reverb (9) writes bins 6-9 that
+      the cross talk (10) reads next, which adds into speaker bins 0, 1, 4, 5. That aliasing is inferred, not seen.
+    - **State block** (r5, X:0x80 + offset): 0 scratch, 1 scratch size, 2 Y memory, 3 Y size, 4 flags (bit 0 set on
+      the first run, bit 1 add into the output instead of replacing it), 5... the input and output pointers, then
+      parameters. SetEffectData's offset 28 is word 7.
+  - **[PGR2]** The effects, as read:
+    - **0-7 engine distortion** (bin 11 + n in place, replace mode). Words 7-17 (the 11 SetEffectData words): g, then
+      biquad 1 (b0 b1 b2 -a1 -a2, halved), then biquad 2. Per 32 sample frame (`dor #32`), with the scale-up mode
+      (`ori #$08,mr`) for the filters, so a store doubles and saturates:
+      `s = clip(BQ1(x))`, `d = clip(16 s) x g` (`asl #4` then a 24 bit move: a hard clip at -24 dBFS of s),
+      `out = BQ2(d) / 2` (the last store comes after `andi #$f7,mr`, so half the filter's value: check the pipeline
+      if the level matters). History in Y memory, 8 words per engine. First run sets g = 0x370000 (0.43) until the
+      game writes it. So the distortion is a hard clip, its level fixed by g (0.36-0.51 seen) whatever the engine's
+      level; at console, the engine's distorted sound peaks about g/2.
+    - **8 level meter**, not the radio: mean |x| and peak per 32 samples of bins 23, 24, 20, 20, 25, 26 into its
+      state (words 12-23) for the host to read; no sound out.
+    - **9 I3DL2 reverb** (bins 10 and 20 in, adds into bins 6-9, 0x5CC60 bytes of delay memory): about 830
+      instructions, not read further (the host reverb stands in).
+    - **10 cross talk** (adds into speaker bins 0, 1 from bins 6, 7 and 4, 5 from 8, 9):
+      L' = L + LP(-0.058 R'[n-11]), R' = R + LP(-0.058 L'[n-11]), LP a one-pole low pass (0.924), 11 samples about
+      0.23 ms.
+    - **11-14 capture** (bins 27-30): every 7th sample (about 6.9 kHz) x 0.489 x 9, DMAed to a 640 word ring in
+      host memory; no sound out.
   - **[PGR2]** Engines: each car's voice sends to its own FXSEND, mix bins 11-16 at 0 mB (speaker bins often -10000,
-    so today they play dry through the send fallback), into distortion effects 0-7. SetEffectData(effect, offset 28,
-    44 bytes) many times a second: 11 DSP 24 bit fractions. Word 0 a per-car constant (0x2DD2F1 to 0x40C878), word 1
-    from 0x400000 up with the engine, words 2-5 a filter's coefficients moving with word 1, word 6 0x400000, words
-    7-10 a fixed filter (0x807B8A 0x3FCA81 0x7F8475 0xC0357E). Read as: filter, drive, filter. The DSP code is not
-    yet read, so the exact curve is a guess. The effects' states (image, 7 dword header: scratch offset and size, Y
-    memory offset and size, flags, then input and output pointers) give the routing: an input at X:0x1400 + bin x 0x20,
-    so effects 0-7 read bins 11-18, 9 (reverb) bins 10 and 20, 10 (cross talk) bins 6-9 into the speaker buffers
-    X:0xC00-0xCA0, 8 bins 23 and 24 (the radio). Effects 0-7 write X:0xD60-0xE40, which no effect in the image reads,
-    so how and how loud the distortion reaches the speakers is not known. The 11 parameters fit gain + two biquads
-    (b0 b1 b2 -a1 -a2, halved): unused effects hold the same filter top and bottom (flat), and PGR2's pre filter is a
-    peak that follows the engine (about +3.5 dB at 800 Hz to +6 dB at 220 Hz). The effect code segments are not DSP56300
-    words as stored (top bytes random): scrambled; the library's upload (0x1EB7DC) would show how. Engine voices send
-    to their bin at 0 mB while their speaker bins are -1000 mB and below: adding the distortion path at full level
-    (tanh drive, 2026-11-07) made a race 5-10x louder and clipped, so it was taken out.
+    so today they play dry through the send fallback). SetEffectData(effect, offset 28, 44 bytes) many times a second:
+    word 0 g (a per-car constant 0x2DD2F1 to 0x40C878), words 1-5 biquad 1 (b0 from 0x400000 up with the engine: a peak
+    that follows the engine, about +3.5 dB at 800 Hz to +6 dB at 220 Hz), words 6-10 biquad 2, fixed (0x400000
+    0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC). How bins 11-18 reach the speakers after the effect is
+    not found: no effect or kernel step mixes them in; the kernel sends them to host memory (0xB000), so a voice
+    reading that memory (an FX-in buffer) would play them back. The race radio (effect send 14 = bin 25 alone, see above) has the
+    same problem: no effect passes bin 25 on, so on the console it too comes back by that path, which also carries the
+    music volume. Check PGR2's buffer creations and their flags before
+    porting. Adding a tanh drive at the send's full level (2026-11-07) made a race 5-10x louder and clipped: the
+    console's output is a clip at a fixed level of about g/2, not the send's level.
   - **[PGR2]** Reverb: mix bin 10 is the reverb send (about 200 voice setups, mostly -2000 to -3000 mB).
     IDirectSound_SetI3DL2Listener from 0x12E810 and 0x12EB35 with presets at 0x28F788 (48 bytes, DSI3DL2LISTENER):
     0 off (room -10000), 1 (room -1000, decay 1.49 s, HF ratio 0.54, reflections -2560 mB at 0.162 s, reverb -613 mB
