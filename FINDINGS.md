@@ -623,7 +623,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
     that follows the engine, about +3.5 dB at 800 Hz to +6 dB at 220 Hz), words 6-10 biquad 2, fixed (0x400000
     0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC). How bins 11-18 reach the speakers after the effect is
     not found: no effect or kernel step mixes them in; the kernel sends them to host memory (0xB000), so a voice
-    reading that memory (an FX-in buffer) would play them back. Check PGR2's buffer creations and their flags before
+    reading that memory (an FX-in buffer) would play them back. The race radio (effect send 14 = bin 25 alone, see above) has the
+    same problem: no effect passes bin 25 on, so on the console it too comes back by that path, which also carries the
+    music volume. Check PGR2's buffer creations and their flags before
     porting. Adding a tanh drive at the send's full level (2026-11-07) made a race 5-10x louder and clipped: the
     console's output is a clip at a fixed level of about g/2, not the send's level.
   - **[PGR2]** Reverb: mix bin 10 is the reverb send (about 200 voice setups, mostly -2000 to -3000 mB).
