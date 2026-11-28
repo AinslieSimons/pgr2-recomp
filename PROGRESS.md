@@ -5,6 +5,10 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 ## 2026-11-28 - chicago-flag merged into main
 - The user, after driving the test build: "yes this looks good, merge the changes". Main had moved (the audio entries
   below), so main was merged into the branch in both repositories first (SDK 508af19), then main fast-forwarded.
+- On the merged build, the five demos muted with the flag's picture and Flag Animation on: played to the recording's
+  end, no crash or fatal line, the picture loaded at the third area; the ten screenshots looked at small, nothing broken
+  seen. Not compared pixel for pixel. scripts/smoke.sh cannot run on macOS. Not pushed.
+- The Dock app's build has the picture in build/macapp/textures (tools/flags/chicago_flag.py, --scale 4).
 
 ## 2026-11-28 - Flag Animation setting: flags wave at any distance (branch chicago-flag)
 - The user saw far flags stiff and level until the car came near, and asked for a setting after the cause was found
