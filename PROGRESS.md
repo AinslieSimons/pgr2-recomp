@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - Chicago rebaked whole, all sets with lamps; at night the AO barely shows, if at all (branch global-lighting; not in main)
+Asked: the full rebake for night and rain. city.sh with the new kernel (buried within 2 m, lamps):
+- day 364 MB, 735 s, 189 lamps; overcast 544 MB, 1,613 s; night 798 MB, 1,440 s, 2,012 lamps reaching 36.1% of its
+  grids. Merged: 33,759 meshes, 650 MB, in the reporter's test copy (the one before: .local/lighting/
+  play-scene5-before-fullrebake.pre). Another session's game runs overlapped part of it; no errors.
+- **Night in the demos** (PGR2_NIGHT=1, reads 10200 and 10998; yours, lamps 0, AO 0, view 13): at 10998, camera still,
+  all four have the same mean brightness (28.8), and view 13 shows an ordinary night picture where by day it is grey.
+  What is on screen there takes no AO. Yet the file loads and thousands of draws find theirs. Likely (not confirmed):
+  the night's road and walls are drawn by programs not on the AO's list (src/game/baked_ao.cpp); fewer of the list's
+  programs are logged than by day. By the end of the night run 350 world and 481 prop draws found nothing.
+- **A fault in the merge, waiting for that:** a mesh in several sets keeps the first's values (day, then overcast). Of
+  night's triangles 10% hold day's and 39% overcast's, which know only the 189 covered lamps; 51% are night's own. If
+  night draws come to take AO, each set needs its own values (the game picking the file by time and weather).
+- Not looked at: rain in game; day pictures again with this file; frame rate.
+Next, if wanted: find which programs draw the night city.
+
 ## 2026-11-27 - the lamps' settings the reporter chose are the game's own (branch global-lighting; not in main)
 The reporter: the tunnel road looks good; then, make their values the defaults. lamp_keep 100, lamp_boost 200,
 lamp_focus 100 set in InstallBakedAo; the tune file starts from them. Checked: a start with a file that leaves them out
