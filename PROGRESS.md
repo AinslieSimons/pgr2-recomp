@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: 4 point Hermite resampling (branch resample, sdk resample; built, not heard)
+- T3. sdk dsound.cpp: every voice's sample between two frames is a Catmull-Rom cubic through the frames either side
+  instead of a straight line, fetched across stream packets and loop ends by the same rules as the next frame (a
+  stream keeps its finished packet's last sample). Offline, a tone pitched up 1.6x: interpolation error -36 to
+  -60 dB at 3 kHz, -24 to -40 at 6 kHz. `XBE_DSOUND_LINEAR=1` the old line.
+- Next: the user listens (engine at high revs, with Engine Distortion on: less fuzz expected), then merge.
+
 ## 2026-11-28 - audio: engines through their FX-in voices with the distortion (branch fx-in, sdk fx-in; merged into main)
 - T6 stage C. sdk dsound.cpp: an FX-in buffer (flags 0x100000) plays its input bin; voices' sends to such a bin go
   into the bin's block (with its SetMixBinHeadroom) instead of the dry fallback; the image's in-place effect runs
