@@ -142,7 +142,8 @@ a few seconds later.
   superseded.
 - **Props.** Still objects drawn through SetVertexShaderInput (`g_prop`) take the occlusion and cast it, as world
   triangles; the world's meshes within 2 m of a new one are baked again. A sample with a quarter or more of its rays
-  meeting a surface from behind (inside a post through a rail) takes its neighbours' mean.
+  meeting a surface from behind within 2 m (inside a post through a rail; farther off it is often a tunnel's ceiling)
+  takes its neighbours' mean. The lamps' light is never filled so.
 - **Baked beforehand.** `scene_<id>.pre` beside the cache (made by `tools/aobake/city.sh ID <ao folder>`) is loaded
   whole where the scene begins, and nothing is baked then: the tool has every mesh as an occluder and keeps each
   triangle's detail by its need. The city's own geometry comes from your disc image (`tools/lighting/disc/export.py`;

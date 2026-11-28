@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - hard edged wedges on a tunnel road: the buried fill, twice over (branch global-lighting; not in main)
+The reporter likes the lamps' contrast (their tune: keep 100, boost 200, focus 100) but the road showed straight edged
+patches. A top-down map of the baked values at their spot (camera log near -281.7 -0.9 209.9) showed the same.
+- **Lamp light:** I had given it the occlusion's buried fill. An 8 m triangle held 146 of 255 everywhere (one point's,
+  under a lamp) where the formula gives 29 to 146. Now left as traced (and kept twice as close when thinning grids):
+  matches the formula within 1 at 21 points on three triangles; the map shows round pools across the edges.
+- **The occlusion itself** had the same wedges and streaks, older than the lamps: a tunnel's ceiling is often one
+  surface met from behind, so much of the road was marked buried. Now a hit from behind marks only within 2 m
+  (kBuriedWithin). The map is smooth. Chicago day: buried samples 6.3% to 4.0%; against the bake before, area mean
+  -1.7 of 255, 5.8% darker by over 10, 1.1% by over 40, 0.07% lighter by over 40 (not each looked at). 341 MB, 638 s.
+  Live baking takes the same kernel. Overcast and night in the test copy are still baked with the old rule.
+- Demo frames outdoors (reads 10200, 10998, the reporter's tune): as before. A test camera at the reporter's spot
+  ended against a surface (smooth pool, nothing to judge); **their view is not re-checked in game.**
+Next: the reporter's look.
+
 ## 2026-11-27 - tunnel lamps in the AO bake, with live sliders (prototype; branch global-lighting; not in main)
 Asked: option 4, then to build it. A second value a sample where a lamp reaches (MACOS.md, "The lamps"); a flag in the
 record (a byte a grid after the grids; a lit grid's values twice over), 0x100 in the shader's entry; view 13 shows it.
