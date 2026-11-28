@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: engines through their FX-in voices with the distortion (branch fx-in, sdk fx-in; built, not run)
+- T6 stage C. sdk dsound.cpp: an FX-in buffer (flags 0x100000) plays its input bin; voices' sends to such a bin go
+  into the bin's block (with its SetMixBinHeadroom) instead of the dry fallback; the image's in-place effect runs
+  through the new `app::GameInfo::dsp_effect`; the FX-in voice mixes the block through its own levels (the game's
+  per-car panning) and reverb send. The image's state and SetEffectData's words are kept. `src/game/dsp_effects.cpp`:
+  effects 0-7 as the DSP code does them (filter, 16x hard clip, gain g, filter, half). `XBE_DSOUND_NO_FX=1` the old
+  routing, `PGR2_DSP_FX=0` the new routing without the distortion.
+- Evidence so far: the Mac app builds. Not run or heard yet. To check: the FX-in buffers logged at start (8, bins
+  11-18), engines panned with the car and no longer cutting out in external views, the level against the old
+  routing (the clip's output is about g/2 before the voice's levels), no clipping in a full field.
+
 ## 2026-11-28 - audio: how the engines reach the speakers on the console (branch dsp-read; docs only)
 - Code only. Each engine slot has an FX-in buffer (0x122CC0: flags 0x100000, input mix bin 11 + n) whose update
   (0x122F50) sets the car's panned speaker levels, volume and reverb send each tick. The console's engine sound is
