@@ -41,7 +41,8 @@ extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting, flags_always_wave;
-extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion;
+extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
+    engine_distortion_smooth;
 extern uint32_t smoke_duration, smoke_density, doppler;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
@@ -405,9 +406,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
      [] { return Nearest(kDoppler, doppler); },
      [](uint32_t i) { doppler = kDoppler[i]; }},
-    {u"Engine Distortion", u"The console's gritty engine: a filter and hard clip. Off plays it clean.", OnOff,
-     [] { return uint32_t(engine_distortion); },
-     [](uint32_t i) { engine_distortion = i != 0; }},
+    {u"Engine Distortion", u"Console: the gritty hard clip. Smooth: gentler, no crackle. Off: clean.",
+     [] { return Choices{u"Off", u"Console", u"Smooth"}; },
+     [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
+     [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
     {u"Race HUD", u"Hide the race HUD for screenshots and replays.",
      [] { return Choices{u"Shown", u"Hidden"}; },
      [] { return uint32_t(hide_hud); },

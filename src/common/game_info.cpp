@@ -12,7 +12,7 @@ void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
 extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting,
-    flags_always_wave, engine_distortion;
+    flags_always_wave, engine_distortion, engine_distortion_smooth;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -26,6 +26,7 @@ std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
 float MusicLevel();                                 // src/game/hooks.cpp
 bool DspEffect(uint32_t effect, int32_t* state, uint32_t words, float* samples, uint32_t frames);  // src/game/dsp_effects.cpp
+void FxSend(uint32_t effect, int32_t* state, uint32_t words, uint32_t voice, float* samples, uint32_t frames);
 }
 
 namespace pgr2 {
@@ -87,7 +88,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_SMOKE"); e) pgr2::smoke_duration = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_DENSITY"); e) pgr2::smoke_density = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
-    if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0';
+    if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0', pgr2::engine_distortion_smooth = *e == '2';
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
@@ -131,6 +132,7 @@ uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
+bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
@@ -227,6 +229,8 @@ const app::GameInfo app::kGame = {
                  "100 (real) by default: a car passing the camera drops in pitch as it would in the street; 0 the console's own, milder at speed; 50 or 150 for less or more; at once."},
                 {"engine_distortion", &pgr2::engine_distortion, nullptr, "Engine distortion",
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
+                {"engine_distortion_smooth", &pgr2::engine_distortion_smooth, nullptr, "Smooth engine distortion",
+                 "Off by default (the console's hard clip): on, each engine layer is saturated softly and apart, a gentler grit without the crackle; at once."},
                 {"smoke_physics", &pgr2::smoke_physics, nullptr, "Smoke stirred by cars",
                  "On by default: cars driving through tyre smoke drag it along, push it aside and swirl it; at once."},
                 {"smoke_lighting", &pgr2::smoke_lighting, nullptr, "Smoke lit by the sun",
@@ -260,6 +264,7 @@ const app::GameInfo app::kGame = {
     .wheel = pgr2::WheelFeel,  // a steering wheel's force feedback follows the player's car
     .send_level = pgr2::MusicLevel,  // the radio, heard through the effect sends, at the music volume
     .dsp_effect = pgr2::DspEffect,  // the engines' distortion, for their FX-in voices
+    .fx_send = pgr2::FxSend,        // its Smooth form saturates each engine layer apart
     .sharpen_2d = true,
     .languages = {1, 2, 3, 4, 5, 6, 7, 8},  // the disc's; Portuguese has text files but the game runs it as English              // menus, HUD and text drawn from enlarged, sharpened copies of their textures
     .auto_fills_screen = true,  // "From Screen" on an ultrawide: the 3D views widened to it, the HUD 16:9 (hooks.cpp ApplyAspect)

@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: Smooth engine distortion (branch smooth-fx, sdk smooth-fx; built, not heard)
+- Recomp > Game > Engine Distortion is now Off / Console / Smooth (settings engine_distortion,
+  engine_distortion_smooth; `PGR2_DSP_FX=2` Smooth). Smooth is not the console's: each engine layer alone (the new
+  `app::GameInfo::fx_send`) gets biquad 1 and a soft, uneven saturation (tanh(12 u + 0.25) - tanh(0.25)) at twice the
+  rate with a 15 tap half band down; the summed bin then g, biquad 2 and the half, as the console.
+- Offline (`python`, three band-limited saw layers at the capture's pitches and drive): the console's clip leaves -9 dB
+  of the output off the layers' harmonics (the tones between layers: the crackle), Smooth -51 dB; Smooth's level
+  between drive 8 (-2.5 dB) and 16 (+1.6 dB) against Console, so 12.
+- Next: the user listens (Console against Smooth, in an external view at high revs), then merge.
+
 ## 2026-11-28 - audio: the engine fuzz measured (branch resample; capture tools)
 - The user heard a slight fuzz on the distorted engine, the same with Hermite and linear resampling, worse in external
   views. A capture (`XBE_DSOUND_FX_WAV`, `PGR2_DSP_LOG`, `XBE_AUDIO_WAV`; `.local/dsp/tools/fx_capture.py`) of a race,
