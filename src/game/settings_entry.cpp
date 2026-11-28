@@ -40,7 +40,7 @@ extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
-extern bool cone_lighting;
+extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion;
 extern uint32_t smoke_duration, smoke_density, doppler;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
@@ -270,6 +270,11 @@ const std::vector<Row> kReflections = {
 };
 
 const std::vector<Row> kPerformance = {
+    // a detail setting, here because the Detail page's 10 rows are taken
+    {u"Flag Animation", u"Always: flags keep waving in the distance. Console: far flags stop until you come near.",
+     [] { return Choices{u"Console", u"Always"}; },
+     [] { return uint32_t(flags_always_wave); },
+     [](uint32_t i) { flags_always_wave = i != 0; }},
     {u"Water Updates", u"How often water reflections redraw. When Slow halves them only while frames run over budget.",
      [] { return Choices{u"Every Frame", u"When Slow", u"Half Always"}; },
      [] { return std::min<uint32_t>(water_update, 2); },

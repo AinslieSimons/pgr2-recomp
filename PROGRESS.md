@@ -15,6 +15,47 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   hard clip may add to it: T3). Recomp > Game > Engine Distortion (setting engine_distortion) switches it at once.
   SMOKE OK not run (the harness does not build on the Mac).
 - Open: the race radio's route on the console; whether other cars get FX-in voices in a full field.
+## 2026-11-28 - chicago-flag merged into main
+- The user, after driving the test build: "yes this looks good, merge the changes". Main had moved (the audio entries
+  below), so main was merged into the branch in both repositories first (SDK 508af19), then main fast-forwarded.
+- On the merged build, the five demos muted with the flag's picture and Flag Animation on: played to the recording's
+  end, no crash or fatal line, the picture loaded at the third area; the ten screenshots looked at small, nothing broken
+  seen. Not compared pixel for pixel. scripts/smoke.sh cannot run on macOS. Not pushed.
+- The Dock app's build has the picture in build/macapp/textures (tools/flags/chicago_flag.py, --scale 4).
+
+## 2026-11-28 - Flag Animation setting: flags wave at any distance (branch chicago-flag)
+- The user saw far flags stiff and level until the car came near, and asked for a setting after the cause was found
+  (FINDINGS.md, "When the hanging flags wave"). `src/game/flags.cpp`: the draw (0x3DD90) leaves each flag's step byte set.
+  The step calls rand(), so a step the console would not make runs on a seed of the flags' own and the game's is put back.
+- Setting: Options > General Options > Recomp > Performance > Flag Animation (Console, Always; default Always),
+  `flags_always_wave`, `PGR2_FLAGS_ALWAYS_WAVE`. On Performance because Detail's 10 rows are taken.
+- Measured (temporary timing, muted demo input up to read 9900, one run each): the Chicago load's 41 flags all stepped
+  every update with it on, 0 to 5 a window's average with it off; the step's time on the game thread 0.52 to 0.70 ms a
+  update mean on (worst 0.86), 0.007 to 0.059 off. A load with 12 flags: about 0.12 to 0.22 ms on. A first version took a
+  flag drawn twice a frame for the console's own and lent it no seed; fixed and the on run repeated.
+- Not checked: the menu row on screen, the far flags by eye, that the game's rand() sequence is unchanged (by the code
+  only), the full five demos, frame rate, other cities beyond these loads, Windows.
+
+## 2026-11-28 - the Chicago flag's folds made stronger (branch chicago-flag)
+- The user after driving past it: "the flags looked okay, they didn't have any folds or shadows on them". The script's two
+  soft waves are now broad folds and six creases, each a shadow beside a lit ridge; blue toned down. In the script's own
+  picture the white runs 0.86 to 1.11 of its median (the disc's Chicago flag 0.87 to 1.11). `--folds` sets the strength
+  (0 flat, 1 default).
+- Checked: the picture beside the disc's flags, and a muted Chicago demo run loaded it (read 9830). The replay's blur
+  hides the creases there, so how they look in game is not checked.
+
+## 2026-11-27 - Chicago flag in place of the American one, through a texture folder (branch chicago-flag; merged into main 2026-11-28)
+- Asked: find Chicago's American flag textures and try the city flag instead. One texture (FINDINGS.md, "Textures on the
+  disc and the hanging flags"); every Chicago city texture was looked at on contact sheets.
+- SDK (branch chicago-flag): `textures/<hash>.tga` beside the executable (XBE_TEXTURE_DIR: elsewhere) replaces the 2D
+  texture whose level 0 has that gpu::TextureHash, through the existing gpu::Replacement. Off without the folder. Metal
+  only; the D3D backends do not call gpu::OfferPackPicture.
+- `tools/flags/chicago_flag.py <folder> [--scale 4]` draws the flag (computed; no artwork, nothing from the game).
+- Checked, muted, on the Chicago demo: the hash worked out from the disc matched at the Chicago load; at read 9830 the two
+  flags beside the disc's Chicago flag are American without the folder and the new one with it (scale 4). The replay
+  camera's depth of field blurs them there: stripes seen, stars not made out. The same input stopped after Chicago.
+- Not checked: a sharp or close view, a race, night and overcast in game, the other four demos, frame time, Windows.
+- Next: the user's look at it; then whether to merge.
 
 ## 2026-11-28 - audio: how the engines reach the speakers on the console (branch dsp-read; docs only)
 - Code only. Each engine slot has an FX-in buffer (0x122CC0: flags 0x100000, input mix bin 11 + n) whose update
@@ -46,6 +87,7 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Evidence: the Mac app builds; the user listened to a race on 2026-11-28 and it sounds good. SMOKE OK not run
   (the harness does not build on the Mac), as for the Doppler change.
 - Still open: the race pad WAV check with and without the glide (smooth pitch line, click count unchanged).
+
 
 ## 2026-11-27 - object distance setting, 300% by default (branch object-distance, merged into main)
 - The user saw small trackside objects (barrier supports, posts, signs) pop in close to the camera. Cause: each placed
