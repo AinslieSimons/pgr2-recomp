@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - Chicago flag in place of the American one, through a texture folder (branch chicago-flag, not merged)
+- Asked: find Chicago's American flag textures and try the city flag instead. One texture (FINDINGS.md, "Textures on the
+  disc and the hanging flags"); every Chicago city texture was looked at on contact sheets.
+- SDK (branch chicago-flag): `textures/<hash>.tga` beside the executable (XBE_TEXTURE_DIR: elsewhere) replaces the 2D
+  texture whose level 0 has that gpu::TextureHash, through the existing gpu::Replacement. Off without the folder. Metal
+  only; the D3D backends do not call gpu::OfferPackPicture.
+- `tools/flags/chicago_flag.py <folder> [--scale 4]` draws the flag (computed; no artwork, nothing from the game).
+- Checked, muted, on the Chicago demo: the hash worked out from the disc matched at the Chicago load; at read 9830 the two
+  flags beside the disc's Chicago flag are American without the folder and the new one with it (scale 4). The replay
+  camera's depth of field blurs them there: stripes seen, stars not made out. The same input stopped after Chicago.
+- Not checked: a sharp or close view, a race, night and overcast in game, the other four demos, frame time, Windows.
+- Next: the user's look at it; then whether to merge.
+
 ## 2026-11-27 - object distance setting, 300% by default (branch object-distance, merged into main)
 - The user saw small trackside objects (barrier supports, posts, signs) pop in close to the camera. Cause: each placed
   object model's own draw distance in the city pak (75 m for most small props), cut with no fade at 0x11A543; the
