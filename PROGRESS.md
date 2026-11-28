@@ -44,6 +44,16 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Not checked: a sharp or close view, a race, night and overcast in game, the other four demos, frame time, Windows.
 - Next: the user's look at it; then whether to merge.
 
+## 2026-11-28 - audio: how the engines reach the speakers on the console (branch dsp-read; docs only)
+- Code only. Each engine slot has an FX-in buffer (0x122CC0: flags 0x100000, input mix bin 11 + n) whose update
+  (0x122F50) sets the car's panned speaker levels, volume and reverb send each tick. The console's engine sound is
+  engine voices -> bin 11 + n -> distortion effect n -> that FX-in voice -> speakers. The HLE makes FX-in buffers
+  silent voices with no data and plays the sends dry instead, so the engines lose the game's own panning and level,
+  and the dry fallback switches as the source voices' own speaker bins move (a likely cause of engines cutting in
+  and out in some views). Bins 27-30 are Xbox Live voice (8 kHz). The race radio's route is still open.
+- Next (T6 stage C): an FX-in voice plays the processed block of its input bin through its own levels; effects 0-7
+  in the host mixer from the SetEffectData words; the send fallback dropped for bins with an FX-in voice.
+
 ## 2026-11-28 - audio: the DSP effects image decrypted and read (branch dsp-read; docs only)
 - T6 stages A and B of the audio plan, code only, no runs. `6WayDistortion.bin` decrypts with dsound's own scheme
   (a 64 bit LFSR from a fixed key, a per-effect seed table): every word then has a zero top byte and disassembles as
