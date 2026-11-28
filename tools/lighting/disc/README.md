@@ -12,7 +12,7 @@ What it reads, from `Game/Areas/<City>.pak_<set>` (found from the game's mesh dr
 - MAT: 8 bytes a material type: byte 4 its kind, byte 7 (low six bits) the vertex size; the stride is that less 4, or
   less 8 where bytes 2 and 3 are not FF FF. A draw is a triangle strip.
 
-Only kinds 0, 1, 5, 7 and 8 go in: the ones Chicago's drives showed the city programs drawing (all one sided).
+Only kinds 0, 1, 2, 5, 7 and 8 go in: the ones the city programs drew in the demos (kind 2 at night alone).
 
 Not in the disc export, so still from drives: placed objects (props), and some meshes the pak files do not hold
 (354 of Chicago's 13,491 drive-collected ones, 235 of them two sided, as the guard rails are; probably made as the game
