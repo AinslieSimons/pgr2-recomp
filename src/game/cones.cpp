@@ -5,7 +5,7 @@
 // - The update (0x35770) asks the road's collision mesh (0xC74D0) what is under each cone: its height (+0x1948), the road's colour
 //   there (+0x1954, ARGB, the lighting baked into the collision mesh, the night set's at night) and, by day, whether that road is
 //   in a building's shade (+0x1950).
-// - The bodies (0x35BF0, each cone through 0x34920, its model drawn by 0x34780) use vertex program B1001AF1: oD0 = c34 + c34.w x
+// - The bodies (0x35BF0, each cone through 0x34920, its model drawn by 0x34780) use two vertex programs (kConeProgram, kConeTipProgram): oD0 = c34 + c34.w x
 //   c33 x max(N.-c31, 0), N in view space; c31 the light's way in view space, c33 the light's colour (white, 0x28F91C), c34 the
 //   road colour under the cone /255 (+0.25 in camera views 3, 4 and 13) with w 1 in the sun, 0 in shade. The road colour already
 //   holds the sun, so a sunlit cone's shaded side is as bright as sunlit road and its lit side saturates: they look flat. At night
@@ -26,11 +26,12 @@
 //   (gpu::DrawAdjust::lights, the SDK), each from its own way; the rest go into the ambient at kSpill, with the road colour under
 //   it. A headlight whose way to a cone passes through another cone does not light it.
 // - At night each upright cone near the camera or the player's car casts a shadow from up to kConeShadows lights, the strongest at
-//   the cone first, street lights and headlights alike. Each is the ground the cone (base, body, flat top) hides from that light,
+//   the cone first, street lights and headlights alike. Each is the ground the cone (base and tapered body to its narrow top) hides from that light,
 //   worked out on the CPU; a headlight is lower than the cone's top, so its shadow does not close and ends with the beam. Its shade
 //   at each point is 1 less that light's share of all the light on the road there (every street light reaching the cone by its
 //   distance, every headlight's beam, the road's own). The frame's shadows are drawn after the pass, darkest first, each pixel
-//   darkened once (a stencil mark), so overlapping shadows take the darkest. A fallen cone keeps the game's flattened shadow.
+//   darkened once (a stencil mark), so overlapping shadows take the darkest. Each point of a shadow lies at the road's height there
+//   (the collision mesh's). A fallen cone keeps the game's flattened shadow.
 //
 // The lamps: each car's light table (car + 0xB68, 11 entries of 0x60) holds each lamp's world place (+0x30), way (+0x3C), colour
 // (+0x24) and whether it is lit (+0x5D present, +0x5C broken, +0x58 above 0.01, as 0x1C850). The headlights are entries 7 and 8,
@@ -43,6 +44,8 @@
 
 #include "cpu/x86_ops.h"
 #include "gpu/state.h"
+#include "gpu/shaders.h"
+#include "core/log.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 
@@ -84,6 +87,9 @@ constexpr uint32_t kDevice = 0x1D09E0, kDeviceTransforms = 0xC50;  // D3D's devi
 constexpr uint32_t kSetWorld = 0x1854F0;         // cdecl (matrix): SetTransform(world)
 constexpr uint32_t kBegin = 0x1C0D40, kEnd = 0x1C0D80, kVertexColour = 0x1C0CF0, kVertexData = 0x1C0C50;
 constexpr uint32_t kSetStencilEnable = 0x1C2180, kSetStencilFail = 0x1C2210;  // stdcall (value)
+// the road's height under a place, from its collision mesh: thiscall on the mesh (list, place, 0, 0, 2, flag out, colour out; ret
+// 0x1C), the height in st0. With no list it looks up the mesh's grid, as the game's own call at 0x18484 does
+constexpr uint32_t kRoadQuery = 0xC74D0, kRoadMesh = 0x381910;
 constexpr uint32_t kSetSimple = 0x1C0E00;  // SetRenderState_Simple, fastcall (method, value)
 constexpr uint32_t kMethodStencilWriteMask = 0x360, kMethodStencilFunc = 0x364, kMethodStencilRef = 0x368, kMethodStencilMask = 0x36C,
                    kMethodStencilZFail = 0x374, kMethodStencilPass = 0x378;
@@ -92,9 +98,15 @@ constexpr uint32_t kSetCullMode = 0x1C11D0, kCullModeCopy = 0x486146;  // stdcal
 constexpr uint32_t kRegLight = 0x7F, kRegColour = 0x81, kRegAmbient = 0x82;  // c31, c33, c34
 constexpr uint32_t kConeRows = 0x1828;           // its axes in the world (x, y, z; 0x10 apart), then its place (+0x1858)
 // at night a cone's lights go to the draw as gpu::DrawAdjust::lights: a mark in hardware register 15 (count, kLightsMark), then
-// 4 registers a light. B1001AF1 reads none of 0 to 57 and the game sets none of them (dump of a cone draw's constants)
+// 4 registers a light. The cone programs read none of 0 to 57 and the game sets none of them (dump of a cone draw's constants)
 constexpr uint32_t kLightsMarkReg = 15, kLightsReg = 16;
 constexpr float kLightsMark = 4242.0f;
+// the cone models' two vertex programs, by their microcode's hash (gpu::VertexShader::hash). Handles are guest addresses and
+// move with the game's memory layout: the first was matched by handle (B1001AF1) until the programs had moved down by 0x400
+// (to B10016F1) and no cone took its lights (found 2026-11-26). The second (B10016D1 then, one texture coordinate to the
+// first's two, the same lighting) draws the tip from 0.976 to 1.376 m and the base's top; unlit, the tips stayed dim. Other
+// things use it too, without the lights' mark
+constexpr uint64_t kConeProgram = 0x3D0F215F5DF78DF5ull, kConeTipProgram = 0xCC5ECCF3C367DACBull;
 constexpr int kExtraLights = 4;
 constexpr uint32_t kGameLightColour = 0x28F91C;  // the game's c33 (white), which 0x35BF0 leaves set by day for what follows
 
@@ -114,9 +126,10 @@ constexpr float kBeamSpread = 0.72f;        // its half width a metre ahead (the
 constexpr float kLampLight = 1.5f;          // a street light's light on the road at full strength, the road's own being 1 (its shadow 0.4)
 constexpr float kBeamShadow = 0.25f;        // a headlight's shadow at full beam: its share of the lit road (both: 79 -> 45 of 255)
 constexpr float kBeamLight = 0.5f;          // a headlight's at full beam (a quarter of the road's light with both lamps: 79 -> 45 of 255)
-// the cone models (B1001AF1's vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
-// from 0.268 m in radius at 0.097 m up to a flat top 0.109 m in radius at 0.976 m; not scaled by the cone's matrix
-constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 0.976f, kTopRadius = 0.109f;
+// the cone models (both cone programs' vertices, measured): a square base 0.1 m high (0.28 m from the middle to a side), then a body
+// tapering straight from 0.268 m in radius at 0.097 m to 0.036 m at 1.376 m (the second program's tip from 0.976 m, where it is
+// 0.109 m, was left out until 2026-11-26); not scaled by the cone's matrix
+constexpr float kBaseTop = 0.097f, kBaseRadius = 0.3f, kBodyRadius = 0.268f, kConeTop = 1.376f, kTopRadius = 0.036f;
 constexpr float kLampShadowLength = 4.0f;   // a street light's cone shadow at most this long (m)
 constexpr int kFallenShadows = 3;           // a fallen cone's (the game's own shadow, each a whole pass)
 constexpr int kConeShadows = 12;           // the shadows a cone casts at night at most: each headlight reaching it, then its
@@ -438,7 +451,7 @@ uint32_t Grey(float shade) {
     return 0xFF000000u | v << 16 | v << 8 | v;
 }
 
-// A cone's shadow on the road plane under it from a point light: the band the cone hides from the light, as a triangle strip in
+// A cone's shadow on the road under it from a point light: the band the cone hides from the light, as a triangle strip in
 // world space. At a distance D from the light (the cone at d, the light hl above the road), the way to the light crosses the cone
 // at height hl (1 - d / D), so the band's half width is r (1 - hl (1 - d / D) / h): from a light below the tip (a headlight) it
 // narrows but never closes, and ends where it is cut off; from one above it (a street light) it closes at d hl / (hl - h).
@@ -465,17 +478,49 @@ struct ShadowBand {
 std::vector<ShadowBand> g_bands;
 uint32_t g_band_count = 0;  // those of g_bands in use this frame (the rest kept for their memory)
 
-// the shadow on the ground of the cone (base, body and flat top) from a point light: the ground under each of its level slices, a
+// the road's height at (x, z), a way from a cone whose ground height is ground. Where the query finds nothing, or something
+// further from the cone's height than a road could climb over that way (another deck, the ground past a barrier), ground.
+// Heights are kept: a standing cone's shadows from street lights fall on the same places every frame, and looked up afresh the
+// 1,400 or so of a cone course's start cost 1 ms a frame
+uint32_t g_probe = 0;  // guest memory: the query's place
+struct RoadAt {
+    float ground, y;  // the cone's, as another track's may ask at the same place
+};
+std::unordered_map<uint64_t, RoadAt> g_road;
+constexpr size_t kRoadKept = 20000;  // then all dropped (moving headlights add places every frame)
+float RoadHeight(X86Context& ctx, float x, float z, float ground, float way) {
+    const uint64_t key = uint64_t(Bits(x)) << 32 | Bits(z);
+    if (const auto kept = g_road.find(key); kept != g_road.end() && kept->second.ground == ground) return kept->second.y;
+    if (!g_probe) g_probe = mem::AllocSystem(16, 16);
+    const float reach = 0.15f + 0.12f * way;
+    WF(g_probe, x), WF(g_probe + 4, ground + reach), WF(g_probe + 8, z);
+    const uint32_t ecx = ctx.ecx;
+    ctx.ecx = kRoadMesh;
+    kernel::CallGuest(ctx, kRoadQuery, {0, g_probe, 0, 0, 2, 0, 0});
+    ctx.ecx = ecx;
+    const float y = float(X87_ST(0));
+    x87_pop(ctx);
+    const float road = std::fabs(y - ground) <= reach ? y : ground;
+    if (g_road.size() >= kRoadKept) g_road.clear();
+    g_road[key] = {ground, road};
+    return road;
+}
+
+// the shadow on the ground of the cone (base and body to its narrow top) from a point light: the ground under each of its level slices, a
 // circle of the slice's radius moved away from the light and grown by hl / (hl - y), together. As rows across from the cone's
-// middle along the way from the light, to cut metres from the light at most; shade(point) its shade there
+// middle along the way from the light, to cut metres from the light at most; shade(point) its shade there. The shape is worked out
+// on the level of the cone's ground; each point is then put at the road's height there, as the road slopes: drawn level, it went
+// under a road rising 3 cm or more (kPullToEye's clearance) and showed only a stub with a straight end
 template <typename Shade>
-void AddBand(uint32_t cone, Vec light, float cut, bool stack, Shade shade) {
+void AddBand(X86Context& ctx, uint32_t cone, Vec light, float cut, bool stack, Shade shade) {
     const Vec base = V(cone + kConePlace);
     const float ground = F(cone + kConeGround), hl = light.y - ground;
     const float dx = base.x - light.x, dz = base.z - light.z, d = std::sqrt(dx * dx + dz * dz);
     if (hl <= 0.05f || d < 0.5f) return;
     // the slices: from the ground to the top, or to just under the light (higher ones' shadows go off to the horizon)
-    constexpr int kSlices = 24;
+    // about 2 cm apart: a whole shadow's (within kLampShadowLength) circles then overlap up to the narrow top; at 4 cm its
+    // end broke off as a dot
+    constexpr int kSlices = 64;
     const float top = std::min(kConeTop, hl * 0.97f);
     float centre[kSlices + 1], radius[kSlices + 1], far = 0;
     for (int i = 0; i <= kSlices; i++) {
@@ -516,7 +561,8 @@ void AddBand(uint32_t cone, Vec light, float cut, bool stack, Shade shade) {
     for (int r = 0; r < n; r++) {
         const float D = rows[r], w = r == n - 1 && closed ? 0.0f : half(D);
         for (const float side : {-1.0f, 1.0f}) {
-            const Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
+            Vec at{light.x + ux * D + vx * w * side, ground, light.z + uz * D + vz * w * side};
+            at.y = RoadHeight(ctx, at.x, at.z, ground, std::hypot(at.x - base.x, at.z - base.z));
             const float sh = std::clamp(shade(at), 0.0f, 1.0f);
             band.points.push_back(at);
             band.shades.push_back(sh);
@@ -633,7 +679,7 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
             if (c.lamp) {
                 const Lamp& l = *c.lamp;
                 const Vec off = Sub(at, l.place);
-                AddBand(cone, l.place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength, false,
+                AddBand(ctx, cone, l.place, std::sqrt(off.x * off.x + off.z * off.z) + kLampShadowLength, false,
                         [&](Vec p) { return 1.0f - kLampLight * LampStrength(l, p) / total(p); });
             } else {
                 const Headlight& h = *c.head;
@@ -642,7 +688,7 @@ void NightShadows(X86Context& ctx, uint32_t cone) {
                 if (along <= 0.1f) continue;
                 // its share of the road as measured under the beam (where the street lights were already on), not over total(): the
                 // street lights' units overstate them beside a beam, and the shadow all but vanished
-                AddBand(cone, h.place, kBeamLength / along, true, [&](Vec p) { return 1.0f - kBeamShadow * Beam(h, p); });
+                AddBand(ctx, cone, h.place, kBeamLength / along, true, [&](Vec p) { return 1.0f - kBeamShadow * Beam(h, p); });
             }
         }
         return;
@@ -745,7 +791,13 @@ X86_FUNC(sub_00116690) {
 namespace pgr2 {
 // the draw filter (render thread): a cone drawn at night with its lights in constants (LightCone) takes them as the draw's lights
 void ConeLightsDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
-    if (s.vs_handle != 0xB1001AF1 || s.vsc[kLightsMarkReg][1] != kLightsMark) return;
+    if (s.vsc[kLightsMarkReg][1] != kLightsMark || !(s.vs_handle & 1) || !s.vs) return;
+    // a program's first draw reaches the filters before the backend has hashed it (gpu::EnsureProgramHash, the same hash)
+    const uint64_t hash = s.vs->hash ? s.vs->hash : gpu::Hash(s.vs->program.data(), s.vs->program.size() * 4) | 1;
+    if (hash != kConeProgram && hash != kConeTipProgram) return;
+    static bool told[2] = {};
+    if (bool& t = told[hash == kConeTipProgram]; !t)
+        t = true, LOGR("pgr2: cone lights: cone program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)hash);
     adjust.lights = kExtraLights;
     adjust.lights_reg = kLightsReg, adjust.lights_place = 0, adjust.lights_normal = 1;
 }

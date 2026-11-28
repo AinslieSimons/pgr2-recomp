@@ -147,7 +147,7 @@ extern uint32_t race_fps;
 extern uint32_t fov_percent, draw_distance_percent;
 void ApplyDetail();                    // src/game/detail.cpp
 void MirrorFarBefore(uint32_t camera);
-void MirrorRangeAfter(uint32_t camera);
+void RangeAfter(uint32_t camera);  // object distance and the mirror's
 void ApplySettingsEntry();  // src/game/settings_entry.cpp
 void SmokeFrame();          // src/game/smoke.cpp
 }
@@ -243,7 +243,7 @@ X86_FUNC(sub_001859A0) {
     const uint32_t cam = ctx.ecx;
     pgr2::MirrorFarBefore(cam);
     __imp__sub_001859A0(ctx, base);
-    pgr2::MirrorRangeAfter(cam);
+    pgr2::RangeAfter(cam);
 }
 
 // ultrawide: the game's 3D views (race cameras 0x1857F0, garage, showroom: 0x88480, 0x16E960, 0x184530) take their

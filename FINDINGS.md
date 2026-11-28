@@ -231,6 +231,14 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   `src/game/detail.cpp` raises the float 0x2919C8 from 11 to 44 (high) or writes level 0 (highest); full mirror detail makes the mirror's far and range the main view's. Highest and full are the defaults (2026-11-06).
 - **[PGR2] City geometry and placed objects** have one level (read from the data). Objects have a range at mesh +0x12: 50 to 1000, or
   65535 for always. Largest buckets seen: 575 of 1000, 163 of 2000, 29 of 400.
+- **[PGR2] The object range is what makes props pop in** (2026-11-27). The city walk 0x11A390 cuts each placed object at
+  (u16 at model +0x12, in the MESH chunk of `Areas/<city>.pak_*`) x camera +0x20, the multiply at 0x11A543, with no fade.
+  The smallest props have 75 m in most cities (Florence 85, Nurburgring 95, some in Yokohama 50): 526 to 1551 of them a
+  city at the shortest large tier (day paks). Viewer modes 1 and 2 (viewer +0x128; the PGR 2 Demos' cameras are 2) and
+  class 1 models (trees, model +0x14 >> 6) are never cut. Queues in 0x436D90: class 0 at +0x47F8 holds 1000, with the
+  tree queue straight after it; an object past a full queue is dropped without a message. `src/game/detail.cpp` multiplies
+  the main view's cam +0x20 (object distance, 300% by default). At 300% the class 0 queue reached 542 in a Washington DC
+  night race and 532 in the user's drive; not measured in Yokohama or Stockholm.
 - **[PGR2] Textures** have two tiers: about two thirds of a city's have a small version always held (usually 32) and a full one in
   `.pak_stream` (often 256). Bit 0 of 0x455CB6 turns on the per-frame requests (0x11A49A); it reads 0x0B in a race, though no direct
   write sets it. A request needs distance / 100 <= the texture's class, 0 for nearly all, so about 100 m. The city's `TexCacheSize`
@@ -442,16 +450,24 @@ The disc has no particle or effect data (no file or string names smoke or partic
 - List 0x288A18 (pointers at +4, count +0x968); a cone's place +0x1858, ground height +0x1948, road colour under it
   +0x1954 (ARGB from the collision query 0xC74D0, the sun baked in; the night set's at night), in a building's shade
   +0x1950 (day only), within 200 m +0x1951. Update 0x35770.
-- Bodies: 0x35BF0, each through 0x34920, model 0x34780; program B1001AF1: oD0 = c34 + c34.w c33 max(N.-c31, 0), N and
+- **Vertex shader handles are not names** (2026-11-26): a program's handle is a guest address and moves with the memory
+  layout (those written in these notes may be 0x400 high now). Match programs by microcode hash (gpu::VertexShader::hash).
+  The cone program: 3D0F215F5DF78DF5, at B10016F1 then. A cone is four draws, two with it and two with CC5ECCF3C367DACB
+  (B10016D1), which lights the same way: it draws the tip (0.976 to 1.376 m, radius 0.109 to 0.036) and the base's top.
+- Bodies: 0x35BF0, each through 0x34920, model 0x34780; program B1001AF1 (that handle then): oD0 = c34 + c34.w c33 max(N.-c31, 0), N and
   c31 in view space. c33 white (0x28F91C), c34 the road colour /255 (+0.25 in camera views 3, 4, 13), w 0 in shade.
   At night c31 is the headlights' way where 0x16EF0 (the beam: 30 m, a 2:1 wedge) reaches the cone, else left over.
 - On screen a cone's colour is about 4 x its vertex colour (oD0): night ambient 0.22 alone gave its white 221 of 255.
   B1001AF1 reads none of hardware constants 0..57 and the game sets none of them during the cones (cones.cpp's lights use 15..31).
-- The model (B1001AF1, measured): base 0.1 m high, body 0.268 m in radius at 0.097 m to a flat top 0.109 m in radius at 0.976 m;
-  0x354B0's shadow is a 1.38 m pyramid instead.
+- The model (both programs' vertices, 2026-11-26): base 0.1 m high, a body tapering straight from 0.268 m in radius at
+  0.097 m to 0.036 m at 1.376 m. (The 0.976 m flat top written here before was the first program's vertices alone.)
+  0x354B0's shadow is a 1.38 m pyramid.
 - Shadows: 0x360E0 from the view at 0x17FDB0, day only; 0x354B0 flattens the cone along the sun (D3DXMatrixShadow
   into SetTransform(6)) and draws it with Begin/End (FVF 0x42, multiply, polygon offset) in the shade
   ambient / (ambient + sun) blended halfway to white (0x1AF80): about 0.8 of the road.
+- Road height query 0xC74D0: thiscall on 0x381910 (list or 0, place, 0, 0, 2, flag out or 0, colour out or 0; ret 0x1C),
+  height in st0. The cone update 0x35770 passes a list (0x37EA20, filled by 0xC7980); with 0 it looks up the grid (as
+  0x18484). cones.cpp's night shadows lie on it.
 - Street light records 0x2D97FC (0x54 each, count 0x2D9800): place +0x38, colour +0x24, radius +0x28, fade +0x2C,
   type +0x50 (& 0x1F: 2, 3 cast); strength 0x409E0 (point, normal).
 - A car's lamps: light table car+0xB68, 11 entries of 0x60: +0x30 world place, +0x3C way, +0x48 car-space place, +0x24 colour,

@@ -35,7 +35,7 @@ namespace pgr2 {
 extern bool skip_intro, dlc, hide_hud;
 extern uint32_t race_fps;
 void RaiseFrameCap();
-extern uint32_t fov_percent, draw_distance_percent, car_detail;
+extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes;
@@ -94,7 +94,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -167,18 +167,26 @@ const std::vector<Row> kPicture = {
      [] { return uint32_t(full_textures); },
      [](uint32_t i) { full_textures = i != 0; }},
 #ifdef __APPLE__
-    {u"Time and Weather", u"Every race's, on any track. Game leaves it to each race. From the next race you load.",
-     [] { return Choices{u"Game", u"Day", u"Rain", u"Night"}; },
-     [] { return std::min<uint32_t>(race_conditions, 3); },
-     [](uint32_t i) { race_conditions = i; }},
     {u"Ambient Occlusion", u"Shade where the city's surfaces meet, ray traced in the background as streets are first seen.",
      [] { return Choices{u"Off", u"25%", u"50%", u"60%", u"75%", u"100%"}; },
      [] { return Nearest(kAoStrength, baked_ao); },
      [](uint32_t i) { SetBakedAo(kAoStrength[i]); }},
 #endif
+    {u"Street Light Shadows", u"At night: Shadow Map casts the car's true shape from each street lamp (costs some frame rate); Console is the original hard-edged shadow.",
+     [] { return Choices{u"Console", u"Shadow Map"}; },
+     [] { return uint32_t(street_light_shadows != 0); },
+     [](uint32_t i) { street_light_shadows = i; }},
+    {u"Cone Lighting", u"Cones shaded by the sun with dark shadows, and lit and shadowed by street lights at night. Console is flat.",
+     [] { return Choices{u"Console", u"Lit"}; },
+     [] { return uint32_t(cone_lighting); },
+     [](uint32_t i) { cone_lighting = i != 0; }},
 };
 
 const std::vector<Row> kDetail = {
+    {u"Object Distance", u"How far away posts, signs and other trackside objects appear. May cost frame rate.",
+     [] { return Choices{u"Console", u"150%", u"200%", u"300%", u"400%"}; },
+     [] { return Nearest(kObjects, object_distance_percent); },
+     [](uint32_t i) { object_distance_percent = kObjects[i]; }},
     {u"Car Detail", u"How far other cars keep their full shape.",
      [] { return Choices{u"Console", u"High", u"Highest"}; },
      [] { return std::min<uint32_t>(car_detail, 2); },
@@ -212,14 +220,6 @@ const std::vector<Row> kDetail = {
      [] { return Choices{u"Console", u"Every Car"}; },
      [] { return uint32_t(cpu_car_shadows); },
      [](uint32_t i) { cpu_car_shadows = i != 0; }},
-    {u"Street Light Shadows", u"At night: Shadow Map casts the car's true shape from each street lamp (costs some frame rate); Console is the original hard-edged shadow.",
-     [] { return Choices{u"Console", u"Shadow Map"}; },
-     [] { return uint32_t(street_light_shadows != 0); },
-     [](uint32_t i) { street_light_shadows = i; }},
-    {u"Cone Lighting", u"Cones shaded by the sun with dark shadows, and lit and shadowed by street lights at night. Console is flat.",
-     [] { return Choices{u"Console", u"Lit"}; },
-     [] { return uint32_t(cone_lighting); },
-     [](uint32_t i) { cone_lighting = i != 0; }},
 };
 
 // the reflection cube's far plane in metres (0 the console's 30), the ray traced scene's reach and ray length
@@ -400,6 +400,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
      [] { return Nearest(kDoppler, doppler); },
      [](uint32_t i) { doppler = kDoppler[i]; }},
+    {u"Time and Weather", u"Every race's, on any track. Game leaves it to each race. From the next race you load.",
+     [] { return Choices{u"Game", u"Day", u"Rain", u"Night"}; },
+     [] { return std::min<uint32_t>(race_conditions, 3); },
+     [](uint32_t i) { race_conditions = i; }},
     {u"Race HUD", u"Hide the race HUD for screenshots and replays.",
      [] { return Choices{u"Shown", u"Hidden"}; },
      [] { return uint32_t(hide_hud); },
@@ -488,8 +492,8 @@ const std::vector<Row> kControls = {
 // the landing page's rows; a section's are its settings
 using Section = app::MenuSection;
 const Section kSections[] = {
-    {u"Picture", u"Anti-aliasing, sharpening and textures.", &kPicture},
-    {u"Detail", u"Car, mirror and tree detail, smoke and shadows.", &kDetail},
+    {u"Picture", u"Anti-aliasing, sharpening, textures and lighting.", &kPicture},
+    {u"Detail", u"Object, car, mirror and tree detail, smoke and shadows.", &kDetail},
     {u"Reflections", u"Cars, water and the reflection cube.", &kReflections},
 #ifdef __APPLE__
     {u"Performance", u"Render scale and frame cap.", &kPerformance},

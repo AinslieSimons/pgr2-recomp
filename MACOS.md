@@ -118,7 +118,7 @@ Overlapping shadows take one darkening: `src/game/draw_filter.cpp` gives each sh
 
 ## Time and weather
 
-F1 > Picture, "Time and Weather" (`race_conditions`; `PGR2_CONDITIONS` for tests): Game, Day, Rain or Night for every
+F1 > Game, "Time and Weather" (`race_conditions`; `PGR2_CONDITIONS` for tests): Game, Day, Rain or Night for every
 race on any track, over what the race would pick (written to 0x383188 and 0x383184 after its setup, 0x0F14E0). It takes
 effect at the next race loaded, as the city's set loads with it; the attract demo's too. `PGR2_NIGHT` and
 `PGR2_WEATHER` still override it.

@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - main merged into global-lighting (branch global-lighting; main unchanged)
+Asked. main's 7 commits (cones and AO matched by microcode hash, cone shadows' shape and slope, Object Distance, two
+rows to Picture); sdk the same on both sides before.
+- Clashes: this log (both sides' entries kept, by date) and src/game/baked_ao.cpp (this branch's taken: main's change
+  there is the same hash match, which this branch had extended).
+- Without a clash git left Picture with 11 rows, one more than a page holds: **Time and Weather moved to F1 > Game**
+  (the entry of 2026-11-27 below says Picture, as it was then).
+- The merged build and aobake compile. Day demos (reads 10200, 10998, the files of 2026-11-27): frames as before the
+  merge (mean within 0.3 of 255), no world mesh missing, no error logged. **Props found nothing 276 times against 117**:
+  likely Object Distance (300%) drawing props farther off than any drive collected them; not confirmed. Night, rain, the
+  cones and the menu itself not looked at; scripts/smoke.sh not run.
+
 ## 2026-11-27 - the reporter: Time and Weather works; the branch's work committed (branch global-lighting; not in main)
 Confirmed in their own game. Nothing merged or pushed (game and sdk branches both global-lighting). scripts/smoke.sh has
 not been run on this branch: it is for before a fast-forward of main, which has moved on since the branch left it.
@@ -228,6 +240,28 @@ Asked: AO ready before a race, no stutters, no fade in, for every track if it ca
 - **Not found: a way to cover a whole track by itself.** PGR2_ROUTE forces a route (the route table 0x30DEA4 holds
   each route's city); nothing here drives the car or flies a camera along it. Coverage now: drive, bake, drive again.
 Next: the reporter's Chicago on the .pre.
+
+## 2026-11-27 - object distance setting, 300% by default (branch object-distance, merged into main)
+- The user saw small trackside objects (barrier supports, posts, signs) pop in close to the camera. Cause: each placed
+  object model's own draw distance in the city pak (75 m for most small props), cut with no fade at 0x11A543; the
+  original game's behaviour as far as its code and data go, not compared with console footage (FINDINGS.md, "Level of
+  detail"). The Draw Distance option does not reach it.
+- The user drove a 300% test build and reported: "i noticed no pop in or performance issues". Asked for it as a setting
+  under Detail, default 300%, committed and merged.
+- Setting: Options > General Options > Recomp > Detail > Object Distance (Console, 150%, 200%, 300%, 400%), `object_distance_percent`
+  (100 to 400), `PGR2_OBJECT_DISTANCE`. `detail.cpp` multiplies the main view's cam +0x20 after the camera's set up
+  (0x1859A0). The mirror's and cube's ranges are not changed.
+- The in-game menu holds 10 rows a page and cuts the rest (kMaxRows). Detail already had 11, so Cone Lighting was not in
+  it (the F1 window shows every row). Street Light Shadows and Cone Lighting moved to Picture: both pages now have 10
+  at most (macOS; Windows fewer on Picture).
+- Cost (night in-car race, Washington DC, 2560x1600 MSAA 4x, test build, one run each at 100% and 300%): main view
+  draws 2096 -> 2409 mean, 3797 -> 4450 p95; draw CPU 6.78 -> 7.19 ms mean, 10.15 -> 10.83 p95; GPU 14.47 -> 14.43 ms.
+- Checked on the final code, muted: that race at the default logs range x3 in the main view, the mirror x1, class 0
+  queue at most 542 of 1000; with PGR2_OBJECT_DISTANCE=100, x1 (run stopped at its first in-car window). The five demos
+  played to the recording's end, no crash or fatal line (two of ten screenshots looked at, nothing broken seen); their
+  replay cameras (view mode 2) have no object limits, and queued up to 889 there. scripts/smoke.sh cannot run on macOS.
+- Not checked: the menu row on screen, split screen, Yokohama and Stockholm's queue (the queue holds 1000 and drops
+  the rest without a message; `PGR2_LOD_PROBE=1` logs its peak), 400%, Windows.
 
 ## 2026-11-26 - AO on still trackside objects; buried samples filled; per pixel AO taken out (branch global-lighting)
 Reporter: seams better with some marks left (hardly seen in motion with textures); go on with AO on trackside objects;
@@ -500,6 +534,75 @@ Plan: .local/research/global-lighting.md in the main checkout (cached sun shadow
 Next: export the opaque city's UVs and stage textures (or draw the road's texture layers alone) to see where the baked
 road shade is, before the sun shadows' blend rule is fixed.
 
+## 2026-11-26 - shader-hash-audit merged into main
+- The user asked. Fast-forward 5907830 -> 544b7f3 (the four commits below); the SDK is unchanged (22176aa). Not pushed.
+- On the merged build, the five demos muted (`demos`): played to the recording's end, no trap, crash or fatal line in the
+  log, the baked AO's city programs logged; four of the ten screenshots looked at, nothing broken seen. No before/after
+  pixel comparison. They have no cones. scripts/smoke.sh cannot run on macOS.
+- Next: branch global-lighting changes the same code (baked_ao.cpp's hash match, and the notes), so expect conflicts there.
+
+## 2026-11-26 - cone shadows follow the road's height (branch shader-hash-audit)
+- The user saw short shadows with straight ends pointing back toward the chase camera. Not the headlights: the log gave
+  them as street lamps ahead, 3.4 to 4 m long. AddBand drew each shadow level, at the cone's ground height. On the start
+  straight of the night cone challenge the road is a steady slope of about 2.7 % there: up to 12 cm above the level
+  shadow 4 m back (and as much below it forward), and kPullToEye clears only a few cm. The same black shadows pulled
+  0.10 of the way to the eye (not 0.015) showed their full length (and painted over cones).
+- Now each strip point takes the road's height from the collision mesh (0xC74D0 with no list, as the call at 0x18484);
+  further than 0.15 m + 12 % of the way from the cone's height, or nothing found, keeps the cone's height. The shape is
+  still worked out on the level (on this slope a long shadow's true length differs by a few percent; not corrected).
+- Heights are cached by place: about 1,400 a frame at that start, 1.0 ms a frame looked up afresh, 0.04 ms cached
+  (0 to 5 lookups a frame standing, 22 on average over the last 300 frames, driving; worst frame there 0.23 ms; the first
+  300 had one of 1.1 ms). No fallbacks standing; 18 of 419,530 in the driving window (measured before the cache).
+- Seen at normal shading in the same night run: the shadows toward the camera run back and taper. Not checked: replay
+  cameras, bends, crests, banked or bumpy road, other tracks, Windows. The demos have no cones and were not rerun.
+  Not played by the user yet.
+
+## 2026-11-26 - cone shadow shape takes the tip in (branch shader-hash-audit)
+- The user asked for it. cones.cpp's cone now reaches 1.376 m, 0.036 m in radius (was 0.976 m and a flat top of 0.109 m):
+  the same straight taper carried on. This replaces the 2026-11-18 blunt-ended shadows, which rested on the first
+  program's vertices alone. It also moves the height a cone is lit at (half its height) and what a cone blocks of a
+  headlight.
+- AddBand's level slices 24 -> 64: with the narrow top, at 34 a shadow's end broke off as a separate dot (seen).
+- Night cone challenge, same input, shadows drawn black by a temporary edit (old, 34 slices, 64) and one normal run: the
+  street lamps' shadows are longer and end in near-points, in one piece at 64 in the frames looked at (the start straight
+  and one frame while driving); ordinary shading looked sound on the start straight.
+- Not checked: the headlight blocking on its own, a replay's far cameras, frame time (64 slices is more CPU work a
+  shadow; not measured), Windows. Not played by the user yet.
+
+## 2026-11-26 - cone tips take the lamp lights too (branch shader-hash-audit)
+- The user asked to check the cones' other two draws (program CC5ECCF3C367DACB). Their vertices: the tip, 0.976 to 1.376 m
+  (radius 0.109 to 0.036), and a flat square at 0.097 m, the base's top. The runtime's translation of both programs has the
+  same lighting maths (v0 place, v1 normal). ConeLightsDraw now takes both hashes (the lights' mark still gates it).
+- Night cone challenge, same input, three runs: as before, the tips are dim and flat over lit bodies; with the draws left
+  out, the cones end at the white band's top; lit, the tips match the bodies. Seen on the start straight only.
+- Found, not changed: cones.cpp's shape (ConeRadius, kConeTop 0.976, "flat top") was measured from the first program's
+  vertices alone and lacks the tip. The night shadows, the headlight blocking and the height a cone is lit at use it.
+  The 2026-11-18 change to blunt-ended shadows rests on it.
+
+## 2026-11-26 - shader handle checks audited: cones and baked AO matched by microcode hash (branch shader-hash-audit)
+- Vertex shader handles are guest addresses; the programs now sit 0x400 below the ones written down (branch
+  global-lighting found it). main had two literal program handle checks, both stale, both now by gpu::VertexShader::hash:
+  - cones.cpp ConeLightsDraw (B1001AF1). The cone models draw with B10016F1, hash 3D0F215F5DF78DF5. Night cone challenge
+    before: 0 of 1360801 draws carrying the lights' mark taken (both cone programs below; the last count logged). After:
+    every marked draw of this program taken (539801 at the last count). Same scripted input: cones visibly lit after.
+  - baked_ao.cpp CityDraw (nine handles): global-lighting's hunk (91cba06), unchanged. Demos before: no old handle drawn,
+    the programs at 0x400 lower with its eight hashes, no "baked ao: city program" line. After: eight of the nine
+    programs logged. B1001861 not: it and B1001781 (same microcode, so now eligible too) were blended when first logged,
+    and blended draws are left out; whether all their draws are was not checked.
+- The other handle tests are not stale (read in the code): draw_filter.cpp's 0x42 and (handle & 0xE) == 4 are FVF codes,
+  not addresses (those two not logged); its other uses only log. car_self_shadow.cpp has no program IDs: it takes car
+  draws by CarLensDraw (texture modes and the program's world rows, cached by hash). Five day demos: 1498929 car draws
+  read their map, 308 found none (308 before too); night cone challenge: maps published and read.
+- Seen, not changed: each cone is four draws, two of them with a second program (B10016D1, hash CC5ECCF3C367DACB, same
+  vertex buffer and texture). It reads c31, c33 and c34 too, and draws other things in the demos. The old check named one
+  program, so these parts get the dim night ambient without the per-lamp lights. Which parts they are, and whether they
+  should take the lights, not checked.
+- Test scene: Single Player > Arcade Racing > Cone Challenge 2 (Yokohama), by scripted pad input on a copy of the replay
+  snapshot, PGR2_NIGHT=1 for night (forced: the unlocked cone events are day or rain). Logs, pad and screenshots in this
+  worktree's .local/audit/ (not committed). Night street lamps and headlights only seen from the start straight.
+- scripts/smoke.sh not run (it cannot run on macOS). Windows not built. SDK unchanged (22176aa).
+
+
 ## 2026-11-25 - car self shadows merged into main (Metal)
 - The user played day and night, was happy, kept the new slot limits and asked for the merge. Fast-forward of main and of
   the SDK's main; nothing pushed. Day demos on the final build: the first 3.5 minutes of one run, no traps, the match
@@ -544,6 +647,8 @@ road shade is, before the sun shadows' blend rule is fixed.
 ## Status
 - Milestone: 4 - races run under pad control; Windows: boots, movies, menus, races, saves, audio, reflections
 - XDK 5659: 191 of 250 functions, 13 of 13 data
+- Object distance (Detail menu, 300% by default, 2026-11-27): trackside objects appear 3 times as far off as on the
+  console; played by the user on macOS. Windows not built.
 - Speed: paced by the game's present interval (menus 60, races 30); race_fps option (30 by default; 60 holds on Harry's PC, 120 dips in busy streets, replays dip at render scale 200%)
 - Rendering, confirmed on Windows: car body, car shadow (sun and night), fences/posts/signs, car selection, street
   light glows behind buildings, night building flicker (Edinburgh) gone, ultrawide with HUD, draw distance, MSAA,
