@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - audio: the reverb blend traced (T7) and a street-shaped reverb designed (branch reverb-trace; docs only)
+- Code only. The race reverb is the game's preset 1 (street) to 4 (enclosed) in eighths, from a 3 bit value per
+  viewport at the audio manager +0xBE0 (bits 3-5), set somewhere from the track data, not from geometry. FINDINGS
+  "Sound" has the chain.
+- Design for a reverb shaped by the street (`.local/research/street-reverb.md`): a portable CPU store of the city's
+  triangles (gpu::DrawTriangles and PGR2's city-draw test, as the Metal baked AO collects them), a probe from the
+  listener (façade distances, heights, ceiling, sky view), early reflections and flutter echo placed by the façades, a
+  late decay from the street's width and height, in a geometry mode of audio::Reverb behind a Reverb setting.
+- Next: one logged run of M+0xBE0 and t (tunnel, street, open), then the geometry store.
+
 ## 2026-11-28 - audio: Smooth engine distortion (branch smooth-fx, sdk smooth-fx; heard, good)
 - Recomp > Game > Engine Distortion is now Off / Console / Smooth (settings engine_distortion,
   engine_distortion_smooth; `PGR2_DSP_FX=2` Smooth). Smooth is not the console's: each engine layer alone (the new

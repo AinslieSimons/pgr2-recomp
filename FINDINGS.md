@@ -669,7 +669,14 @@ The disc has no particle or effect data (no file or string names smoke or partic
     at 0.088 s, diffusion 79), 2 (0.4 s), 3 (1.65 s, HF ratio 2.0), 4 (2.1 s, reflections +1000, reverb +2000,
     diffusion 12, HF reference 1000). Pairs set at 0x12B21F (4, 4: menus), 0x12B827 (1, 4: races) and 0x12BFDF
     (a variable one and 3); 0x12EB35 blends the pair by [obj+0x30] and writes room as 0. Route of the race pad: preset 1
-    throughout the race, 4 (reflections and reverb at 0 mB) in the menus; what moves the blend is not traced.
+    throughout the race, 4 (reflections and reverb at 0 mB) in the menus.
+  - **[PGR2]** What moves the blend (traced 2026-11-28, code only): the blend object is the audio manager +0x3CC
+    (presets A +0x40, B +0x44 from 0x12E810; t +0x30). 0x12E850 (each audio tick, from 0x12D6A3) makes every field
+    A + t (B - A), levels as linear amplitudes, room times +0x34 and the manager's master reverb level. The listener
+    builder 0x129010 sets t = ((byte [M + 0xBE0 + viewport] >> 3) & 7) / 7 (0x1297D4): eight steps from a per
+    viewport value, 1.0 with no viewer. Nothing names M+0xBE0 directly; it looks like a property of the track zone
+    under the camera, still to confirm with a logged run. Not from the street's geometry. Beside it, 0x12DDA0 copies
+    the viewer's camera kind (+0x138) to M+0xB88 + 4 vp (not +0xBA8), +0x144 to M+0xBB8 + vp, +0x88 to M+0xBCC + vp.
   - **[PGR2]** Filters: IDirectSoundBuffer_SetFilter from about 8 call sites (0x123416 to 0x1306C0), tens of
     thousands of times in a race; streams almost always bypass. Modes 0 (bypass), 1 (DLS2 low pass) and 3 (multi).
     The title builds them itself (0x126F80, 0x127110): cutoff FC = round(4096 x log2(2 sin(pi f / 48000))) & 0xFFFF
