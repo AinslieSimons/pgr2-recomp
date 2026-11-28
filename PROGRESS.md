@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-28 - the Chicago flag's folds made stronger (branch chicago-flag)
+- The user after driving past it: "the flags looked okay, they didn't have any folds or shadows on them". The script's two
+  soft waves are now broad folds and six creases, each a shadow beside a lit ridge; blue toned down. In the script's own
+  picture the white runs 0.86 to 1.11 of its median (the disc's Chicago flag 0.87 to 1.11). `--folds` sets the strength
+  (0 flat, 1 default).
+- Checked: the picture beside the disc's flags, and a muted Chicago demo run loaded it (read 9830). The replay's blur
+  hides the creases there, so how they look in game is not checked.
+
 ## 2026-11-27 - Chicago flag in place of the American one, through a texture folder (branch chicago-flag, not merged)
 - Asked: find Chicago's American flag textures and try the city flag instead. One texture (FINDINGS.md, "Textures on the
   disc and the hanging flags"); every Chicago city texture was looked at on contact sheets.
