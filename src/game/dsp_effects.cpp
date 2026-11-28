@@ -25,6 +25,7 @@
 #include <unordered_map>
 
 #include "app/app.h"
+#include "core/log.h"
 #include "kernel/kernel.h"
 
 namespace pgr2 {
@@ -35,7 +36,8 @@ constexpr uint32_t kEngines = 8, kWords = 18;
 constexpr float kSmoothDrive = 12, kSmoothBias = 0.25f;  // D (about the console's level) and b (for even harmonics)
 
 float Frac(int32_t w) { return float((w << 8) >> 8) / 8388608.0f; }  // a DSP 24 bit fraction, as stored in a dword
-float Sat(float v) { return std::clamp(v, -1.0f, 8388607.0f / 8388608.0f); }
+// the DSP's 24 bit saturation; a value that is not a number (a filter run away) becomes 0, as the DSP never holds one
+float Sat(float v) { return v == v ? std::clamp(v, -1.0f, 8388607.0f / 8388608.0f) : 0.0f; }
 
 struct Biquad {
     float b0, b1, b2, a1, a2;  // as the DSP adds them (a1 a2 already negated), doubled back to their value
@@ -103,8 +105,9 @@ void FxSend(uint32_t effect, int32_t* st, uint32_t words, uint32_t voice, float*
     L.seen = g_epoch;
     const float* hb = HalfBand();
     for (uint32_t i = 0; i < frames; i++) {
-        const float s = f1.Sum(x[i], L.h);
-        L.h[1] = L.h[0], L.h[0] = x[i], L.h[3] = L.h[2], L.h[2] = s;
+        // saturated as the DSP stores it, so the filter never runs away while the title moves its coefficients
+        const float in = Sat(x[i]), s = Sat(f1.Sum(in, L.h));
+        L.h[1] = L.h[0], L.h[0] = in, L.h[3] = L.h[2], L.h[2] = s;
         L.q[0] = L.q[1], L.q[1] = L.q[2], L.q[2] = L.q[3], L.q[3] = s;
         const float on = L.q[1], mid = (-L.q[0] + 9 * L.q[1] + 9 * L.q[2] - L.q[3]) / 16;
         std::memmove(L.z + 2, L.z, sizeof(float) * (kTaps - 2));
@@ -112,6 +115,11 @@ void FxSend(uint32_t effect, int32_t* st, uint32_t words, uint32_t voice, float*
         float y = 0;
         for (int k = 0; k < kTaps; k++) y += hb[k] * L.z[k];
         x[i] = y;
+    }
+    if (!std::isfinite(x[frames ? frames - 1 : 0])) {  // never expected now: start the layer again, and say so
+        LOGR_FIRST(4, "dsp effects: Smooth layer of voice %08X (effect %u) ran away, started again", voice, effect);
+        L = Layer{};
+        std::fill(x, x + frames, 0.0f);
     }
 }
 
@@ -133,12 +141,22 @@ bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t 
         // the layers came saturated (FxSend): the gain, biquad 2 and the half. Layers not heard for a while forgotten
         if (++g_epoch % 64 == 0)
             for (auto it = g_layers.begin(); it != g_layers.end();) it = g_epoch - it->second.seen > 64 ? g_layers.erase(it) : std::next(it);
+        FILE* log = LogFile();
+        float in_peak = 0, out_peak = 0;
         for (uint32_t i = 0; i < frames; i++) {
-            const float d = x[i] * g;
+            in_peak = std::max(in_peak, std::fabs(x[i]));
+            const float d = Sat(x[i] * g);
             const float t = f2.Sum(d, h + 4);
             h[5] = h[4], h[4] = d, h[7] = h[6], h[6] = Sat(t);
             const float y = Sat(t / 2);
             x[i] = add ? Sat(x[i] + y) : y;
+            out_peak = std::max(out_peak, std::fabs(x[i]));
+        }
+        if (log) {  // Smooth: in_peak is the saturated layers' sum, s_peak the number of layers, clipped -1
+            uint32_t layers = 0;
+            for (const auto& [key, L] : g_layers) layers += (key & 7) == effect && g_epoch - L.seen <= 8;
+            std::fprintf(log, "%llu,%u,%u,%.4f,%.4f,%u,-1,%.4f,%.4f,-1\n", (unsigned long long)g_time[effect], effect, frames, g,
+                         in_peak, layers, out_peak, f1.b0);
         }
         g_time[effect] += frames;
         return true;
