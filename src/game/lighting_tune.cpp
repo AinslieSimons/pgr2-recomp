@@ -13,12 +13,14 @@
 //   hide_program  a vertex program microcode hash (hex), up to 8 lines: view 8 leaves out only these programs' draws
 //              13 the baked lamps' light alone
 //   baked_ao   the baked occlusion's strength, percent (0 off)
-// Where the bake has the lamps' light (the tunnels'; gpu/baked_ao.h), percent each, none without the file:
+// Where the bake has the lamps' light (the tunnels'; gpu/baked_ao.h), percent each; the game's own are 100, 200, 100
+// (src/game/baked_ao.cpp), and 0, 0, 100 leaves the occlusion as it is without lamps:
 //   lamp_keep  how much of the occlusion's darkening the lamps take back (0 to 100)
 //   lamp_boost how much brighter lamp lit surfaces are (0 to 300; 100: twice as bright at full light)
 //   lamp_focus the lamps' pools: above 100 tighter, below wider (20 to 400; 100 as baked)
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -144,7 +146,12 @@ void Watch(std::filesystem::path path) {
         if (when == seen) continue;
         seen = when;
         std::lock_guard lock(g_mutex);
-        if (!g_have_start) g_start.view = gpu::ao::g_view, g_start.ao = gpu::ao::g_strength, g_have_start = true;
+        if (!g_have_start) {
+            g_start.view = gpu::ao::g_view, g_start.ao = gpu::ao::g_strength;
+            g_start.lamp_keep = std::lround(gpu::ao::g_lamp_keep * 100.0f), g_start.lamp_boost = std::lround(gpu::ao::g_lamp_boost * 100.0f);
+            g_start.lamp_focus = std::lround(gpu::ao::g_lamp_focus * 100.0f);
+            g_have_start = true;
+        }
         applied = true;
         g_plain.clear(), g_at.clear();
         std::ifstream in(path);

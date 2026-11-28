@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - the lamps' settings the reporter chose are the game's own (branch global-lighting; not in main)
+The reporter: the tunnel road looks good; then, make their values the defaults. lamp_keep 100, lamp_boost 200,
+lamp_focus 100 set in InstallBakedAo; the tune file starts from them. Checked: a start with a file that leaves them out
+logs 100%, 200%, 100% (and AO at the setting's 60%, which was not asked about and is unchanged).
+Next: overcast and night need baking with the lamps and the new buried rule (night's 2,016 lamps never tried; these
+values may be too strong there).
+
 ## 2026-11-27 - hard edged wedges on a tunnel road: the buried fill, twice over (branch global-lighting; not in main)
 The reporter likes the lamps' contrast (their tune: keep 100, boost 200, focus 100) but the road showed straight edged
 patches. A top-down map of the baked values at their spot (camera log near -281.7 -0.9 209.9) showed the same.

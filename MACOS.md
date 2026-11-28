@@ -156,7 +156,8 @@ a few seconds later.
   only those under a surface within 8 m: Chicago 189; by night all), and `aobake --lamps` keeps a second value a sample
   where one reaches: the most any lamp gives, (1 - d / reach)^2 x sqrt(facing) x 1.6 with a shadow ray, reach twice
   the game's, and 1 within 0.5 m (the fitting). The shader gives back AO's darkening by it and brightens by it:
-  `lamp_keep`, `lamp_boost`, `lamp_focus` in `lighting_tune.txt`. All off without that file.
+  `lamp_keep`, `lamp_boost`, `lamp_focus` in `lighting_tune.txt` change them live. The game's own are 100, 200 and 100,
+  chosen by eye; they act only while Ambient Occlusion is on, and only with a `.pre` baked with lamps.
 - **The read.** Pixel shaders of those draws (`PixelKey::ao`) take `[[primitive_id]]` and `[[barycentric_coord]]`,
   interpolate the three grid points around the pixel and multiply the colour before fog. In a strip's odd triangles
   Apple GPUs give the barycentrics as strip vertices i, i + 2, i + 1, and the bake lists them i + 1, i, i + 2: the shader

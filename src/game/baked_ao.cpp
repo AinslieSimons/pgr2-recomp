@@ -235,6 +235,9 @@ void InstallBakedAo() {
     gpu::ao::g_facing = CityFacing;
     gpu::ao::g_cross_clockwise = CityCrossClockwise;
     gpu::ao::g_prop = PropDraw;
+    // where the bake has the tunnel lamps' light (tools/aobake --lamps): as chosen by eye in a Chicago tunnel by day,
+    // all of the occlusion's darkening given back where the light is full, and three times as bright there
+    gpu::ao::g_lamp_keep = 1.0f, gpu::ao::g_lamp_boost = 2.0f, gpu::ao::g_lamp_focus = 1.0f;
     SetBakedAo(baked_ao);
 }
 
