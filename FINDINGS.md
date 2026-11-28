@@ -223,6 +223,15 @@ Measured with `PGR2_LOD_PROBE=1` in a Florence street race (PROGRESS.md, 2026-11
   tree queue straight after it; an object past a full queue is dropped without a message. `src/game/detail.cpp` multiplies
   the main view's cam +0x20 (object distance, 300% by default). At 300% the class 0 queue reached 542 in a Washington DC
   night race and 532 in the user's drive; not measured in Yokohama or Stockholm.
+- **[PGR2] When the hanging flags wave** (2026-11-28, read from the code after the user saw far flags standing stiff until
+  the car came near; the draw caller found by a temporary probe). The flags are cloth records of 0x3B0 bytes (at +8 of the
+  object 0x42AD60, count at +0, at most 50). 0x1166F0 (from 0x184300) steps each through 0x3E430, which returns at once
+  when the record's first byte is 0 and clears it after a step. Only the draw sets it again (0x3DD90, from 0x116780 in the
+  race view): when max(+0x10, +0x14, the cloth's two sides in metres) x camera +0x30 (width) x camera +0x130 / depth is
+  over 15.0 (the float 0x275C24, which other code shares), or when 0x15D70 cannot place the point. So a flag small on
+  screen holds its last shape. A new one (0x116800) is a flat grid stepped 20 times. For Chicago's 2.7 m flags, with a
+  width of 640 and a scale of 1.06 to 1.18, that is about 120 to 140 m: worked out, not measured (+0x130 was not logged;
+  the scales are the main view's as logged elsewhere). The Draw Distance and Object Distance settings do not enter into it.
 - **[PGR2] Textures on the disc and the hanging flags** (2026-11-27, branch chicago-flag). A city pak (`.pak_day` etc.)
   is "INDX", u32 0, u32 size, u32 chunk count, then 16 bytes a chunk (tag, version, size, file position). TEX: 12 bytes of
   zeros, u32 count, 48 bytes a texture: name[32]; +0x20 flags (0x04 and 0x10 as 0x107080 reads them), +0x21 low nibble the
