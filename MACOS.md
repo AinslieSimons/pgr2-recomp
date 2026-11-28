@@ -125,7 +125,8 @@ occlusion in the background and the result kept beside the shader cache, in `met
 a few seconds later.
 
 - **Which draws.** The game names them (`gpu::ao::g_eligible`): the city programs' draws, not water or blended, with the
-  city's index as the scene. Their vertices are in world coordinates and never change. Each is known by its vertex data,
+  city and its set as the scene. Night draws most of its city by programs of its own (the list in
+  `src/game/baked_ao.cpp`; found by matching every solid draw against the paks). Their vertices are in world coordinates and never change. Each is known by its vertex data,
   its indices' guest address and its count, read on the game thread before the render thread copies the indices
   (`render_thread.cpp`), and its entry rides with the draw command (`ao::g_draw`).
 - **The bake.** Every new mesh's triangles go into the scene; at 20,000 new triangles, or 3 seconds, a background
@@ -147,7 +148,9 @@ a few seconds later.
 - **Baked beforehand.** `scene_<id>.pre` beside the cache (made by `tools/aobake/city.sh ID <ao folder>`) is loaded
   whole where the scene begins, and nothing is baked then: the tool has every mesh as an occluder and keeps each
   triangle's detail by its need. The city's own geometry comes from your disc image (`tools/lighting/disc/export.py`;
-  no driving), its day, overcast and night sets baked apart and merged. Placed objects, and some meshes the pak files do
+  no driving). A city's day, overcast and night sets are different geometry and lamps: each has a scene and a file of
+  its own (`scene_<id>.pre` by day, the id plus 0x100 overcast, plus 0x200 night; live caches the same), chosen by the
+  race's night and weather (`CityScene`). Placed objects, and some meshes the pak files do
   not hold (two sided ones such as guard rails among them), come only from what the game collected as you drove. What
   the file lacks goes without, into `scene_<id>.missed.bin`, which the next run of the script takes in. Delete the
   `.pre` to bake as you drive. The files hold game geometry: never commit or share them.

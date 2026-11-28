@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-27 - AO at night: the night city's programs, and a bake file for each set (branch global-lighting; not in main)
+Asked: full night support with a file a set.
+- **Census** (a build for the run only: every solid draw named, matched against the paks of the demos' three cities,
+  by day, PGR2_NIGHT=1 and PGR2_WEATHER=2): of the triangles drawn that are pak pieces, the old list took 100% by day,
+  99% in rain, **34% at night**. Added: 333794E5C9744A29, 5A0A327CD4ED5E8D, 246FA498A1EFBB01, 27396AAD136FAA6B (night),
+  67232F9D1A029343 (night, rain), 82694B5E1AB423FD (day, rain). Left out: 8B1BC713BFCF99F9 (24 to 29% of its draws
+  match; draws a cut out kind too) and draws without a vertex program. Only what the demos show was seen.
+- **Kind 2** materials are drawn at night: export.py takes them (Chicago night 9,792 to 11,598 meshes). Of the
+  triangles the listed programs draw, the disc export now holds 90.0% by day, 89.4% at night, 88.5% in rain.
+- **A file a set:** the scene is the city's index plus one, plus 0x100 overcast or 0x200 night (CityScene, from
+  0x383188 and 0x383184), so scene_00000005 / 105 / 205 for Chicago; city.sh writes each, nothing is merged.
+- Chicago baked: day 23,181 meshes, 364 MB, 716 s; overcast 30,686, 544 MB, 1,555 s; night 30,172, 857 MB, 1,591 s
+  (2,012 lamps on 36.1% of its grids; 767M values, 48% of the game's room). Only the race's set is held.
+- **Demos:** each loads its own file (124 to 231 ms). Draws that found nothing at the end of each run: day 0 world,
+  117 props (193 before); rain 68 and 36; night 140 and 2,275 (no night drive has been collected). Night, view 1:
+  occlusion on road, kerbs, rails and buildings. Still night frame with 100 / 200 / 100 against AO off: mean 32.3 to
+  28.7 of 255, near white 0.44% to 0.34%: no night settings of its own for now. Rain frames: shade at walls' feet and
+  under rails, no wedges seen. Day frames as before.
+- Not done: the reporter's look; frame rate and memory with the night file; other cities. The near road at night lies
+  under a blended layer, not looked into.
+Next: the reporter's drives at night and in rain.
+
 ## 2026-11-27 - why the AO barely shows at night: the night city has its own programs (branch global-lighting; not in main)
 Found with view 12 on the still night frame (read 10998, PGR2_NIGHT=1): by matching its colours to the log's draw
 kinds, the far road, buildings and barriers are drawn by programs not in CityProgram (the list is from day demos).

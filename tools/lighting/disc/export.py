@@ -2,7 +2,6 @@
 """A city's solid meshes from your own disc image, as a collected cache that aobake reads.
 
   tools/lighting/disc/export.py ISO CITY OUT.bin [day|overcast|night]
-  tools/lighting/disc/export.py --merge OUT.pre IN.pre ..
 
 CITY as the disc names it ("Chicago", "Hong Kong"). Each draw of the pak's WMSH chunk whose material kind the game's
 city programs draw becomes one mesh, keyed by the same hash of the same triangles as the game's own draw, so a bake of
@@ -18,9 +17,10 @@ import zlib
 import numpy as np
 
 SECTOR = 2048
-# material kinds (a MAT entry's byte 4) that Chicago's drives showed the city programs drawing, all one sided; the others
-# (3, 6, 9, 16, 18) never were: cutouts and see-through surfaces, which must not become solid occluders
-KINDS = {0, 1, 5, 7, 8}
+# material kinds (a MAT entry's byte 4) the city programs draw: 0, 1, 5, 7 and 8 by day and in rain, and 2 at night
+# (the demos' draws matched against the paks, 2026-11-27). The others (3, 6, 9, 16, 18) are cutouts and see-through
+# surfaces, which must not become solid occluders
+KINDS = {0, 1, 2, 5, 7, 8}
 
 
 def disc_file(iso, want):
@@ -173,37 +173,7 @@ def lamps(pak, meshes, time):
     return out
 
 
-def merge(path, inputs):
-    """bakes of one city's sets as one: every record of each, the first of a content kept"""
-    seen, out = set(), []
-    for name in inputs:
-        with open(name, "rb") as f:
-            d = f.read()
-        at = 16
-        while at + 20 <= len(d):
-            content, head, _, values = struct.unpack_from("<QIII", d, at)
-            # the top bit: two grids a triangle, one for each side
-            n = head & 0x3FFFFFFF  # the next bit: a byte a grid after them, the grids with lamp light
-            grids = 2 * n if head >> 31 else n
-            end = at + 20 + 36 * n + grids * (2 if head & 0x40000000 else 1) + values + 24
-            if end > len(d):
-                sys.exit(f"export: {name} is cut off")
-            if content not in seen:
-                seen.add(content)
-                out.append(d[at:end])
-            at = end
-        if not out:
-            sys.exit(f"export: nothing in {name}")
-        magic = d[:16]
-    with open(path + ".new", "wb") as f:
-        f.write(magic + b"".join(out))
-    os.replace(path + ".new", path)
-    print(f"export: {len(out)} meshes from {len(inputs)} bakes in {path}")
-
-
 def main():
-    if len(sys.argv) > 3 and sys.argv[1] == "--merge":
-        return merge(sys.argv[2], sys.argv[3:])
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
     iso, city, path = sys.argv[1:4]

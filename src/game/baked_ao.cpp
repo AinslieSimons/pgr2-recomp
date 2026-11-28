@@ -25,16 +25,32 @@ bool MainView(const gpu::State& s);  // src/game/car_reflections.cpp
 namespace {
 constexpr uint32_t kCamera = 0x3CD804;  // the camera being drawn (src/game/draw_filter.cpp)
 constexpr uint32_t kCity = 0x38317C;    // the race's city index
+constexpr uint32_t kNight = 0x383188;   // 1: the city's night set is loaded
+constexpr uint32_t kWeather = 0x383184;  // 2: rain or overcast, the overcast set by day
+
+// the scene of the race's city and set (day, overcast or night: different geometry and lamps, a bake of its own each): the
+// city's index plus one, and 0x100 for overcast or 0x200 for night, as the files are named (tools/aobake/city.sh)
+uint32_t CityScene() {
+    const uint32_t set = kernel::R32(kNight) == 1 ? 2 : kernel::R32(kWeather) == 2 ? 1 : 0;
+    return (kernel::R32(kCity) + 1) | set << 8;
+}
 
 }  // namespace
 
 // The city's vertex programs, by their microcode's hash. Their handles are guest addresses and move with the game's memory
 // layout: the list was of handles (B1001B61 and its kin) until they had all moved down by 0x400 and no draw matched
-// (found 2026-11-25). Hashes read from the draws at the moved handles
+// (found 2026-11-25). Hashes read from the draws at the moved handles.
+// The first eight were found by day. Night draws most of its city by others, found 2026-11-27 by matching every solid
+// draw of the five demos, by day, at night and in rain, against the cities' pak files: these draw their pieces (92 to
+// 100% of their draws matched), and with them the list takes all but a trace of what is drawn of the files
 bool CityProgram(uint64_t hash) {
     switch (hash) {
         case 0x6FD9949A24871A4Full: case 0x688BF2603729FA17ull: case 0x25D3D2ECF2193F11ull: case 0x543F1DFCC87392EBull:
-        case 0xC7FBE3CE58CE965Dull: case 0xB5669124108C79C5ull: case 0x2FFD55A9156D76D5ull: case 0x112F681A61FC4B5Full: return true;
+        case 0xC7FBE3CE58CE965Dull: case 0xB5669124108C79C5ull: case 0x2FFD55A9156D76D5ull: case 0x112F681A61FC4B5Full:
+        case 0x333794E5C9744A29ull: case 0x5A0A327CD4ED5E8Dull: case 0x246FA498A1EFBB01ull: case 0x27396AAD136FAA6Bull:  // night
+        case 0x67232F9D1A029343ull:  // night and rain
+        case 0x82694B5E1AB423FDull:  // day and rain
+            return true;
         default: return false;
     }
 }
@@ -157,7 +173,7 @@ bool CityDraw(const gpu::State& s) {
         static std::unordered_set<uint32_t> told;
         if (told.insert(s.vs_handle).second) LOGR("pgr2: baked ao: city program %08X, microcode hash %016llX", s.vs_handle, (unsigned long long)s.vs->hash);
     }
-    const uint32_t scene = kernel::R32(kCity) + 1;
+    const uint32_t scene = CityScene();
     if (scene != props.scene) props.scene = scene, props.have = false, props.places.clear();  // ids go on rising
     SeeCity(s);
     gpu::ao::g_scene.store(scene, std::memory_order_relaxed);
