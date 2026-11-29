@@ -12,7 +12,7 @@ void InstallDrawFilter();  // src/game/draw_filter.cpp
 
 namespace pgr2 {
 extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting,
-    flags_always_wave, engine_distortion, engine_distortion_smooth;
+    flags_always_wave, engine_distortion, engine_distortion_smooth, street_reverb;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -21,7 +21,8 @@ extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, ras
 extern bool water_area_cull;
 extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
 void InstallBakedAo();  // src/game/baked_ao.cpp
-void InstallStreetProbe();  // src/game/street_probe.cpp
+void InstallStreetReverb();  // src/game/street_reverb.cpp
+bool StreetReverbPoll(audio::Street& out);  // src/game/street_reverb.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
@@ -93,7 +94,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
-    pgr2::InstallStreetProbe();
+    pgr2::InstallStreetReverb();
     pgr2::RaiseFrameCap();
 }
 }  // namespace
@@ -134,6 +135,7 @@ uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
+bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
@@ -231,6 +233,8 @@ const app::GameInfo app::kGame = {
                  "100 (real) by default: a car passing the camera drops in pitch as it would in the street; 0 the console's own, milder at speed; 50 or 150 for less or more; at once."},
                 {"engine_distortion", &pgr2::engine_distortion, nullptr, "Engine distortion",
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
+                {"street_reverb", &pgr2::street_reverb, nullptr, "Street reverb",
+                 "Off by default (the game's one reverb): on, echoes and a tail shaped by the street around the camera, its width, its buildings' height and any ceiling; at once."},
                 {"engine_distortion_smooth", &pgr2::engine_distortion_smooth, nullptr, "Smooth engine distortion",
                  "Off by default (the console's hard clip): on, each engine layer is saturated softly and apart, a gentler grit without the crackle; at once."},
                 {"smoke_physics", &pgr2::smoke_physics, nullptr, "Smoke stirred by cars",
@@ -267,6 +271,7 @@ const app::GameInfo app::kGame = {
     .send_level = pgr2::MusicLevel,  // the radio, heard through the effect sends, at the music volume
     .dsp_effect = pgr2::DspEffect,  // the engines' distortion, for their FX-in voices
     .fx_send = pgr2::FxSend,        // its Smooth form saturates each engine layer apart
+    .reverb_street = pgr2::StreetReverbPoll,  // Reverb: Street, the reverb shaped by the street around the listener
     .sharpen_2d = true,
     .languages = {1, 2, 3, 4, 5, 6, 7, 8},  // the disc's; Portuguese has text files but the game runs it as English              // menus, HUD and text drawn from enlarged, sharpened copies of their textures
     .auto_fills_screen = true,  // "From Screen" on an ultrawide: the 3D views widened to it, the HUD 16:9 (hooks.cpp ApplyAspect)

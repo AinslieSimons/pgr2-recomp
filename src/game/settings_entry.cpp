@@ -42,7 +42,7 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
-    engine_distortion_smooth;
+    engine_distortion_smooth, street_reverb;
 extern uint32_t smoke_duration, smoke_density, doppler;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
@@ -384,6 +384,10 @@ const std::vector<Row> kDisplay = {
     {u"Menus at 4:3", u"Menus keep their shape with bars each side. Off stretches them.", OnOff,
      [] { return uint32_t(menus_4x3); },
      [](uint32_t i) { menus_4x3 = i != 0; }},
+    {u"Race HUD", u"Hide the race HUD for screenshots and replays.",
+     [] { return Choices{u"Shown", u"Hidden"}; },
+     [] { return uint32_t(hide_hud); },
+     [](uint32_t i) { hide_hud = i != 0; }},
 };
 
 const std::vector<Row> kGame = {
@@ -410,10 +414,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Off", u"Console", u"Smooth"}; },
      [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
      [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
-    {u"Race HUD", u"Hide the race HUD for screenshots and replays.",
-     [] { return Choices{u"Shown", u"Hidden"}; },
-     [] { return uint32_t(hide_hud); },
-     [](uint32_t i) { hide_hud = i != 0; }},
+    {u"Reverb", u"Street: echoes and a tail shaped by the street, its buildings and any tunnel. Console: the game's one.",
+     [] { return Choices{u"Console", u"Street"}; },
+     [] { return uint32_t(street_reverb); },
+     [](uint32_t i) { street_reverb = i != 0; }},
     {u"Skip Intro", u"No intro movies. At the next start.", OnOff,
      [] { return uint32_t(skip_intro); },
      [](uint32_t i) { skip_intro = i != 0; }},

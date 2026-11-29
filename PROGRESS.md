@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-29 - audio: Street reverb (branch reverb-trace, sdk street-reverb; built, not heard)
+- Two logged races (PGR2_REVERB_LOG, PGR2_STREET_LOG; the second with the user's save copied into this build's hdd):
+  the game's zone byte (M+0xBE0) stayed 0x45 and t 0 throughout, presets 1/3, through an underpass too: PGR2's race
+  reverb is one preset wherever the car is. The probe read narrow streets at 23-30 m with facades 17-66 m high,
+  avenues 43-53 m, the waterfront open to one side, the underpass's ceiling 3.2 m with no sky; 96 us median, 0.5 ms
+  at most. The CPU triangle store (sdk gpu/world_geometry) held 530-610k triangles by the race's end.
+- Recomp > Game > Reverb: Console / Street (setting street_reverb; Race HUD moved to Display to make room).
+  src/game/street_reverb.cpp: the probe 4 a second, smoothed, reset on a camera cut; the images of the sound between
+  the facades (first reflections, then flutter, let out by open sky) and between road and ceiling, panned by the
+  camera's right vector; a tail 0.4-1.6 s by how enclosed and tall the street is, 1.2-2.2 s under a ceiling. Into
+  the host reverb's new street mode (sdk audio::Reverb::SetStreet, app reverb_street).
+- Next: the user listens (Street against Console: narrow streets, the waterfront, the underpass). Tune kReflGain,
+  kWallLoss, the tail mapping; check the pan side.
+
 ## 2026-11-28 - audio: the reverb blend traced (T7) and a street-shaped reverb designed (branch reverb-trace; docs only)
 - Code only. The race reverb is the game's preset 1 (street) to 4 (enclosed) in eighths, from a 3 bit value per
   viewport at the audio manager +0xBE0 (bits 3-5), set somewhere from the track data, not from geometry. FINDINGS
