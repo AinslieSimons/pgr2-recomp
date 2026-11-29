@@ -21,6 +21,7 @@ extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, ras
 extern bool water_area_cull;
 extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
 void InstallBakedAo();  // src/game/baked_ao.cpp
+void InstallStreetProbe();  // src/game/street_probe.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
@@ -92,6 +93,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
+    pgr2::InstallStreetProbe();
     pgr2::RaiseFrameCap();
 }
 }  // namespace
