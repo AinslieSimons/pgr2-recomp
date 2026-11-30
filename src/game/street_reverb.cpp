@@ -44,7 +44,7 @@ constexpr float kPi = 3.14159265f, kFar = 100, kSky = 150, kSound = 343;
 constexpr float kWallLoss = 0.2f;   // a facade's absorption a bounce (stone, glass, signs, the gaps between buildings)
 constexpr float kNear = 6;          // the source's distance the spread is against (most of a race's sound is the cars near)
 constexpr float kTallWall = 10;     // a facade lower than this (above the listener) reflects in proportion
-constexpr float kReflGain = 2.0f;   // all reflections, on the reverb's input (the game's sends are well under the dry sound)
+constexpr float kReflGain = 6.0f;   // all reflections, on the reverb's input (the game's sends are well under the dry sound)
 constexpr float kMinTap = 0.008f;   // a tap below this gain is left out
 
 float F(uint32_t a) {
@@ -121,32 +121,34 @@ audio::Street Model(const Street& s, float pan) {
     const bool covered = s.ceiling > 0;
     auto reach = [&](bool wall, float h) { return !wall ? 0.0f : covered ? 1.0f : std::clamp(h / kTallWall, 0.15f, 1.0f); };
     const float wn = reach(near_wall, s.h_near), wf = reach(far_wall, s.h_far);
-    if (near_wall) add(2 * s.near_d, 1, wn, pan);
-    if (far_wall) add(2 * s.far_d, 1, wf, -pan);
+    // the near facade's echo first and loudest, panned hard to its side; the far one quieter on the other
+    const float side = pan == 0 ? 0.0f : std::copysign(std::sqrt(std::fabs(pan)), pan);
+    if (near_wall) add(2 * s.near_d, 1, wn, side);
+    if (far_wall) add(2 * s.far_d, 1, wf * 0.6f, -side * 0.8f);
     if (near_wall && far_wall) {
         // the images between the two: each pair of bounces a width further, later ones let out by the open sky
         const float w = s.width, both = wn * wf;
         for (int k = 1; k < 12 && out.taps < audio::Street::kMaxTaps; k++) {
             const float escape = std::pow(1 - 0.6f * open, float(k));
             add(2 * k * w, 2 * k, both * escape, 0.0f);
-            add(2 * k * w + 2 * s.near_d, 2 * k + 1, both * wn * escape, pan * 0.6f);
-            add(2 * k * w + 2 * s.far_d, 2 * k + 1, both * wf * escape, -pan * 0.6f);
+            add(2 * k * w + 2 * s.near_d, 2 * k + 1, both * wn * escape, side * 0.6f);
+            add(2 * k * w + 2 * s.far_d, 2 * k + 1, both * wf * escape, -side * 0.5f);
         }
     }
     if (s.ceiling > 0) {
         // the road and the ceiling: the listener about 1.5 m up, the bounces up and down between them
         const float h = s.ceiling + 1.5f;
-        for (int k = 1; k < 6; k++) add(2 * k * h - 3.0f * float(k & 1), k, 0.8f, 0.0f);
+        for (int k = 1; k < 6; k++) add(2 * k * h - 3.0f * float(k & 1), k, 0.3f, 0.0f);  // (short: a colour more than an echo)
     }
     // the tail: how enclosed the street is (its sky share) and how tall; Sabine for a length of street gives seconds for
-    // any canyon (it treats the street as a closed room), so a mapping set by ear: 0.4 s open, up to 1.5 s tall and closed
-    // in, and under a ceiling 1.2 s and more by its width
+    // any canyon (it treats the street as a closed room), so a mapping from measured streets and tunnels: 0.4 s open, up
+    // to 1.6 s tall and closed in (quiet, the open top lets most out), under a ceiling 2.5 s and more by its width
     const float w = std::clamp(s.width, 4.0f, 2 * kFar);
     const float h = covered ? s.ceiling + 1.5f : 0.5f * (s.h_near + s.h_far);
     const float enclosed = covered ? 1.0f : std::clamp((1 - open - 0.15f) / 0.45f, 0.0f, 1.0f);
-    out.decay = covered ? std::clamp(1.2f + 0.03f * w, 1.2f, 2.2f) : std::clamp(0.4f + 1.1f * enclosed * std::min(h / 40, 1.0f), 0.35f, 1.6f);
+    out.decay = covered ? std::clamp(2.2f + 0.04f * w, 2.5f, 3.5f) : std::clamp(0.4f + 1.2f * enclosed * std::min(h / 30, 1.0f), 0.35f, 1.6f);
     out.decay_hf = covered ? 0.6f : 0.8f;
-    out.reverb = int32_t(-2400 + 1800 * enclosed);
+    out.reverb = int32_t(covered ? -600 : -2600 + 1400 * enclosed);
     out.reverb_delay = std::clamp(out.taps ? out.delay[0] + 0.01f : 0.03f, 0.01f, 0.1f);
     return out;
 }
