@@ -19,6 +19,8 @@
 //   lamp_keep  how much of the occlusion's darkening the lamps take back (0 to 100)
 //   lamp_boost how much brighter lamp lit surfaces are (0 to 300; 100: twice as bright at full light)
 //   lamp_focus the lamps' pools: above 100 tighter, below wider (20 to 400; 100 as baked)
+//   lamp_shadow how much the shadows of what stands before the lamps darken (0 to 300; 100 the share of the light they
+//              block, as baked). The game's own: 0, at night 100. View 14 shows what they leave
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -41,8 +43,8 @@
 
 namespace pgr2 {
 extern uint32_t baked_ao;  // src/common/game_info.cpp
-void SetLampLook(bool night, float keep, float boost, float focus);  // src/game/baked_ao.cpp
-void GetLampLook(bool night, float out[3]);
+void SetLampLook(bool night, const float look[4]);  // src/game/baked_ao.cpp
+void GetLampLook(bool night, float out[4]);
 
 namespace {
 
@@ -58,7 +60,7 @@ struct Values {
     uint32_t view = 0;
     float ao = 0;
     long sun = 0;
-    long lamp[2][3] = {{0, 0, 100}, {0, 0, 100}};  // by day and in rain, at night: keep, boost, focus
+    long lamp[2][4] = {{0, 0, 100, 0}, {0, 0, 100, 0}};  // by day and in rain, at night: keep, boost, focus, shadow
     float shade[3] = {kShade[0], kShade[1], kShade[2]};
     uint64_t hide[8] = {};
     int hidden = 0;
@@ -80,7 +82,9 @@ void Set(Values& v, const std::string& line) {
         return;
     }
     const long value = std::strtol(text, nullptr, 0);
-    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 13L));
+    if (name == "view") v.view = uint32_t(std::clamp(value, 0L, 14L));
+    else if (name == "lamp_shadow") v.lamp[0][3] = std::clamp(value, 0L, 300L);
+    else if (name == "night_lamp_shadow") v.lamp[1][3] = std::clamp(value, 0L, 300L);
     else if (name == "lamp_keep") v.lamp[0][0] = std::clamp(value, 0L, 100L);
     else if (name == "lamp_boost") v.lamp[0][1] = std::clamp(value, 0L, 300L);
     else if (name == "lamp_focus") v.lamp[0][2] = std::clamp(value, 20L, 400L);
@@ -104,8 +108,11 @@ void Apply(const Values& v) {
     for (int i = 0; i < 8; i++) gpu::ao::g_hide[i] = v.hide[i];
     SetSun(float(v.sun) / 100.0f, v.shade, v.view >= 9 && v.view <= 11 ? v.view - 8 : 0u);
     gpu::ao::g_view = v.view, gpu::ao::g_strength = v.ao;
-    for (int night = 0; night < 2; night++)
-        SetLampLook(night != 0, float(v.lamp[night][0]) / 100.0f, float(v.lamp[night][1]) / 100.0f, float(v.lamp[night][2]) / 100.0f);
+    for (int night = 0; night < 2; night++) {
+        float look[4];
+        for (int i = 0; i < 4; i++) look[i] = float(v.lamp[night][i]) / 100.0f;
+        SetLampLook(night != 0, look);
+    }
 }
 
 // under g_mutex: the plain lines, then the "@read" lines due by now, "reset" among them going back to the plain ones
@@ -120,8 +127,9 @@ void Settle(bool say) {
     }
     Apply(v);
     if (say)
-        LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%, lamps by day and in rain keep %ld%% boost %ld%% focus %ld%%, at night keep %ld%% boost %ld%% focus %ld%%",
-             g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f, v.sun, v.lamp[0][0], v.lamp[0][1], v.lamp[0][2], v.lamp[1][0], v.lamp[1][1], v.lamp[1][2]);
+        LOGR("pgr2: lighting tune%s: view %u, baked_ao %.0f%%, sun %ld%%, lamps by day and in rain keep %ld%% boost %ld%% focus %ld%% shadow %ld%%, at night keep %ld%% boost %ld%% focus %ld%% shadow %ld%%",
+             g_at.empty() ? "" : " (scheduled)", v.view, v.ao * 100.0f, v.sun, v.lamp[0][0], v.lamp[0][1], v.lamp[0][2], v.lamp[0][3], v.lamp[1][0], v.lamp[1][1],
+             v.lamp[1][2], v.lamp[1][3]);
 }
 
 // on the thread that reads the controller: the schedule's lines for this read take hold
@@ -155,9 +163,9 @@ void Watch(std::filesystem::path path) {
         if (!g_have_start) {
             g_start.view = gpu::ao::g_view, g_start.ao = gpu::ao::g_strength;
             for (int night = 0; night < 2; night++) {
-                float look[3];
+                float look[4];
                 GetLampLook(night != 0, look);
-                for (int i = 0; i < 3; i++) g_start.lamp[night][i] = std::lround(look[i] * 100.0f);
+                for (int i = 0; i < 4; i++) g_start.lamp[night][i] = std::lround(look[i] * 100.0f);
             }
             g_have_start = true;
         }

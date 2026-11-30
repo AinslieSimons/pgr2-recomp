@@ -168,7 +168,9 @@ a few seconds later.
   most any lamp gives, (1 - d / reach)^2 x sqrt(facing) x 1.6, reach twice the game's, as much of it as 16 rays to
   points of a 0.6 m ball at the lamp get through (soft edged shadows), and 1 within 0.5 m (the fitting). The shader gives
   back AO's darkening by it and brightens by it. The game's own looks: keep 100, boost 200, focus 100 by day and in
-  rain; keep 100, boost 50, focus 100 at night (`UseLook`, src/game/baked_ao.cpp). `lighting_tune.txt` changes them
+  rain; keep 100, boost 50, focus 100 at night (`UseLook`, src/game/baked_ao.cpp). A third value, where a shadow falls:
+  the share of the light its lamps' blockers take, each lamp's own part blocked over all their parts plus 0.35, by the
+  game's own reaches; the shader takes `lamp_shadow` times it off (prototype; 0 by day, 100 at night; view 14 shows it). `lighting_tune.txt` changes them
   live: `lamp_keep`, `lamp_boost`, `lamp_focus`, and the same with `night_` before. They act only while Ambient
   Occlusion is on, and only with a `.pre` baked with lamps.
 - **Every city.** `tools/aobake/all.sh <ao folder> [ID ..]` bakes every set of every disc city (or those named) through

@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-29 - night lamp shadows, a prototype: each blocked lamp takes its share (branch global-lighting)
+The reporter: too few shadows at night from the street lamps on the track, its furniture and the city. Built (MACOS.md,
+"The lamps"): the bake keeps the share blocked as a third value (record's lit byte bit 2, shader entry 0x200);
+`night_lamp_shadow` / `lamp_shadow` live, view 14.
+- Chicago night with the recorded night drives (13,202 meshes in the two new files, most known already): 33,315 meshes
+  (30,172), 30 min, 1,162 MB, 65% of the value room; shadows kept on 12.4% of grids; loads in 453 ms.
+- **The shadows come out small:** of road within a lamp's own reach and facing it (591,000 m2) the mean share taken is
+  2%, 3% of the area loses over 15%, 1% over 35%; walls (456,000 m2) 4%, 7%, 2%. In the demos' night frames no
+  difference by eye at 0, 100, 200 (the still frame's mean 29.4, 29.3, 29.3); view 14 is nearly white on the road near.
+  Reasoned, not measured: lamps hang high with little between them and the road; thin rails' shadows are a few
+  centimetres to tens, softened by the 0.6 m lamp and stored at 0.25 m; see-through fences and trees cast nothing.
+- Not judged: at the reporter's places; frame rate with the larger file.
+Next: the reporter's look; if more is wanted, what casts (fences, trees, props) and sharper near-ground samples.
+
 ## 2026-11-29 - a crash after 76 minutes in the reporter's merged build: Dear ImGui's Metal buffer cache
 The session before this one (night, Chicago) aborted: NSGenericException, "Collection was mutated while being
 enumerated", in imgui_impl_metal's dequeueReusableBufferOfLength, from Present. **A fault in the fetched library**

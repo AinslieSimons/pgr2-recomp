@@ -161,7 +161,7 @@ int main(int argc, char** argv) {
             std::vector<Lamp> lamps;
             Lamp l;
             while (std::fscanf(f, "%f %f %f %f %f", &l.place[0], &l.place[1], &l.place[2], &l.reach, &l.fade) == 5)
-                l.reach *= lamp_reach, l.fade *= lamp_reach, lamps.push_back(l);
+                l.own = l.reach, l.reach *= lamp_reach, l.fade *= lamp_reach, lamps.push_back(l);
             std::fclose(f);
             baker.Lamps(lamps);
             std::printf("%zu lamps, their reach %.1f times the game's\n", lamps.size(), lamp_reach);
@@ -206,7 +206,10 @@ int main(int argc, char** argv) {
         }
         std::printf("%zu samples traced (%.1f%% buried), %zu values kept, %.0f MB, %.0f s\n", stats.points,
                     stats.points ? 100.0 * double(stats.buried) / double(stats.points) : 0.0, stats.values, double(size) / 1e6, Seconds(t0));
-        if (!lamp_file.empty()) std::printf("lamps reach %zu grids (%.1f%%)\n", stats.lit, 100.0 * double(stats.lit) / double(std::max<size_t>(grids, 1)));
+        if (!lamp_file.empty())
+            std::printf("lamps reach %zu grids (%.1f%%), their shadows fall on %zu (%.1f%%)\n", stats.lit,
+                        100.0 * double(stats.lit) / double(std::max<size_t>(grids, 1)), stats.shadowed,
+                        100.0 * double(stats.shadowed) / double(std::max<size_t>(grids, 1)));
         std::printf("%zu triangles are seen from both sides and baked on each\nsteps kept (sides of triangles):", grids - triangles);
         for (auto& [n, c] : steps) std::printf(" %d:%zu", n, c);
         std::printf("\nthe game holds %.0f%% of %zu triangles and %.0f%% of %zu values%s\n", 100.0 * double(grids) / double(kTriCapacity),

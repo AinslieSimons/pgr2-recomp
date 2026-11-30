@@ -37,24 +37,24 @@ uint32_t CityScene() {
 }
 
 // what the shader does with the lamps' light (gpu::ao::g_lamp_*): one look by day and in rain, one at night, the race's
-// own in force. keep, boost, focus
-std::atomic<float> g_looks[2][3] = {{1.0f, 2.0f, 1.0f}, {1.0f, 0.5f, 1.0f}};
+// own in force. keep, boost, focus, shadow (by day none: the look chosen there was without; at night a first guess)
+std::atomic<float> g_looks[2][4] = {{1.0f, 2.0f, 1.0f, 0.0f}, {1.0f, 0.5f, 1.0f, 1.0f}};
 std::atomic<int> g_look{0};  // 0 day and rain, 1 night
 
 void UseLook() {
     const auto& l = g_looks[g_look.load(std::memory_order_relaxed)];
     gpu::ao::g_lamp_keep = l[0].load(), gpu::ao::g_lamp_boost = l[1].load(), gpu::ao::g_lamp_focus = l[2].load();
+    gpu::ao::g_lamp_shadow = l[3].load();
 }
 }  // namespace
 
-void SetLampLook(bool night, float keep, float boost, float focus) {
-    auto& l = g_looks[night];
-    l[0] = keep, l[1] = boost, l[2] = focus;
+void SetLampLook(bool night, const float look[4]) {
+    for (int i = 0; i < 4; i++) g_looks[night][i] = look[i];
     UseLook();
 }
 
-void GetLampLook(bool night, float out[3]) {
-    for (int i = 0; i < 3; i++) out[i] = g_looks[night][i].load();
+void GetLampLook(bool night, float out[4]) {
+    for (int i = 0; i < 4; i++) out[i] = g_looks[night][i].load();
 }
 
 // The city's vertex programs, by their microcode's hash. Their handles are guest addresses and move with the game's memory
