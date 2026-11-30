@@ -18,6 +18,7 @@ extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
+extern uint32_t depth_of_field, dof_strength;
 extern bool water_area_cull;
 extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
 void InstallBakedAo();  // src/game/baked_ao.cpp
@@ -76,6 +77,8 @@ void Init() {
     if (const char* e = std::getenv("PGR2_REFLECTION_FAR"); e) pgr2::reflection_far = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_REFLECTION_RANGE"); e) pgr2::reflection_range = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CUBE_ALL"); e) pgr2::reflection_every_frame = *e == '1';
+    if (const char* e = std::getenv("PGR2_DOF"); e) pgr2::depth_of_field = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_DOF_STRENGTH"); e) pgr2::dof_strength = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBES"); e) pgr2::car_cubes = *e == '1';
     if (const char* e = std::getenv("PGR2_CAR_CUBE_EVERY"); e) pgr2::car_cube_every = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBE_BUDGET"); e) pgr2::car_cube_budget = *e == '1';
@@ -139,6 +142,8 @@ bool street_reverb = false;       // the reverb shaped by the street around the 
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
+uint32_t depth_of_field = 1;      // the replay blur: 1 as a lens would (src/game/lens_blur.cpp), 0 the console's; Metal
+uint32_t dof_strength = 100;      // the lens blur's widest radius, percent (100: 1.2% of the picture's height)
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
 uint32_t raster_w_world = 1;      // W-buffered draws' depth from their vertices: 0 cars only, 1 also the reflections, 2 also the race view (src/game/draw_filter.cpp)
 bool car_cube_budget = true;      // while frames run over budget the farthest cars' cubes rest first (src/game/car_reflections.cpp)
@@ -211,6 +216,10 @@ const app::GameInfo app::kGame = {
                  "On by default: above 30 fps every face is redrawn every frame; off, each face 30 times a second as on the console (cheaper); at once."},
                 {"car_cubes", &pgr2::car_cubes, nullptr, "Every car reflects from where it is",
                  "On by default: every other car gets a reflection cube of its own, drawn from where it is, rather than reading yours; may cost frame rate; from the next race."},
+                {"depth_of_field", nullptr, &pgr2::depth_of_field, "Replay blur (0-1)",
+                 "1 by default: replays and demos blur out of focus things as a camera lens would; 0 the console's soft copy blended by depth; macOS (Metal) only; at once."},
+                {"dof_strength", nullptr, &pgr2::dof_strength, "Replay blur strength (%)",
+                 "100 by default, 25 to 300: how wide the camera blur gets; at once."},
                 {"car_cube_every", nullptr, &pgr2::car_cube_every, "Each car's reflection redrawn one frame in",
                  "1 (every frame) by default, up to 8: a higher number costs less frame rate, the cars' reflections update less often; at once."},
                 {"raster_w_world", nullptr, &pgr2::raster_w_world, "Depth from vertices (0-2)",

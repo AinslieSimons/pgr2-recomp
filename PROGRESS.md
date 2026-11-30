@@ -2,6 +2,29 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - replay blur as a camera lens (branch camera-dof, main repo and sdk; Metal; not in main)
+- The console's replay blur (0x17FF36 -> 0x8C160): the frame shrunk to 320x240 without looking at depth (0x8B7E0),
+  blended back by the depth buffer. A sharp car's colour so gets into the background around it: a halo.
+- `depth_of_field` (1 by default, 0 the console's; Recomp > Display "Replay Blur": Console / Camera Soft / Camera /
+  Camera Strong; `dof_strength`). `src/game/lens_blur.cpp` marks 0x8C160's two draws by `gpu::State::pass_tag` bits
+  16-20, only when it returns to 0x17FFFA (the camera's draw; the pause and menu blurs stay). The shrink is left out;
+  the blend becomes sdk `DrawAdjust::lens` (`metal.mm` LensBlur): half size colour and blur size, a disc of up to 64
+  taps that never takes a sharp colour into the background, an edge aware blend onto the frame.
+- Its depths are 0x8C160's arguments, the W-buffer's own 0..1 of the far plane (checked with `PGR2_DOF_DEBUG=1`).
+  In the first two demos the sharp range ran from about 1 m to about twice the target's distance. Blur size behind:
+  2 (1 - far / z), the widest from twice far; in front near / z - 1; widest radius 1.2% of the height.
+- Fixed on the way: after `RefreshMs`'s blit the pass stayed open with no resolve, and the logo and HUD drawn next
+  never reached the frame (sdk: it ends its encoder).
+- Checked: the first two demos, muted. At a 30 fps lock, 1280x800: no halo round the yellow car where the console's
+  has one; HUD and logo as before. The last change (fewer taps where nothing is blurred in front) left shots 1 and 2
+  alike (under 0.1% of pixels over 8 of 255); shots 3 and 4 caught the camera elsewhere and were compared by eye.
+- GPU at 2560x1600, MSAA 4x, 60 fps, viewer mode 2, two pairs, console / camera: 15.62 / 15.50 and 15.44 / 15.27 ms
+  mean (before that last change the camera blur cost 0.4 ms more). At 1280x800, before it: no difference seen.
+- Not checked: the other three demos, a player's own replay, the pause and menu blur on screen, the menu row, the
+  Soft and Strong strengths, a foreground blur in view, shimmer in motion (stills only), borderless at the display's
+  size, Windows build, smoke.sh. Test files in `.local/replay` (short.pad: the first two demos).
+- Next: the user's look at it in motion; then per pixel motion blur if wanted (camera and cars; not started).
+
 ## 2026-11-29 - audio: the filter's parametric EQ (T4; branch reverb-trace, sdk street-reverb; built, not heard)
 - 0x126F80 builds PGR2's DSFILTERDESC from a sound's own settings (copied at 0x122B80): flags bit 0 the DLS2 low
   pass (mode 1), bit 1 the EQ (mode 2), both mode 3; EQ centre in coefficient 2 (the FC form), gain in 3 (16383 g,
