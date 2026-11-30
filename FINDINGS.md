@@ -583,7 +583,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
   the music fades.
 - Not modelled yet: the DSP effects image (the engine distortion). I3DL2 reverb: on the host since 2026-11-07
   (`audio/reverb.cpp`, fed by mix bin 10, following the listener's parameters rather than the DSP code). Filters: the low pass is (2026-11-07, `SetFilter` in dsound.cpp),
-  the parametric EQ section is not (PGR2 set gain 0x2665 at EQ FC 0xB545, about 300 Hz, Q 1, on two voices; logged). What PGR2 asks of them (2026-11-07,
+  the parametric EQ section since 2026-11-29 (PGR2 sets gain 0x2665 at EQ FC 0xB545, about 300 Hz, Q 1, on two voices:
+  0x126F80 builds the words from a sound's own settings, copied at 0x122B80; flags bit 0 low pass, bit 1 EQ, both mode 3;
+  the gain read as a signed 2.14 fraction G, the peak 1 + G, so +4 dB; the APU's own curve is not documented). What PGR2 asks of them (2026-11-07,
   headless races with the calls logged; plan in PROGRESS.md):
   - **[PGR2]** DirectSound's Doppler is never asked for (SetDopplerFactor; the listener's SetPosition, SetVelocity,
     SetOrientation are not even linked), nor I3DL2Source, SetEG or SetLFO. EnableHeadphones(0) only. Buffer SetPosition

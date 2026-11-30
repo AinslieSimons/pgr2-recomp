@@ -2,7 +2,24 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
-## 2026-11-29 - audio: Street reverb (branch reverb-trace, sdk street-reverb; built, not heard)
+## 2026-11-29 - audio: the filter's parametric EQ (T4; branch reverb-trace, sdk street-reverb; built, not heard)
+- 0x126F80 builds PGR2's DSFILTERDESC from a sound's own settings (copied at 0x122B80): flags bit 0 the DLS2 low
+  pass (mode 1), bit 1 the EQ (mode 2), both mode 3; EQ centre in coefficient 2 (the FC form), gain in 3 (16383 g,
+  or 0xC000 - 8192 g below 0), the Q coefficient int(Q). sdk dsound SetFilter now runs it: a state variable band pass
+  added at 1 + G at the centre, G the gain word as a signed 2.14 fraction, gliding like the low pass, fading 5 ms.
+  The APU's own curve is undocumented, so this is a stand-in. PGR2's one use (two sounds): +4.1 dB at 300 Hz, Q 1
+  (checked offline: +2.8 dB at 200 and 450 Hz, flat by 3 kHz).
+- Next: nothing unless it is heard wrong; XBE_DSOUND_NO_FILTER=1 still turns both sections off to compare.
+
+## 2026-11-29 - audio: Street reverb tuned by ear (heard, good)
+- Echoes 10 dB up (kReflGain 6), the near facade's first echo hard to its side and the far one 4 dB under it, the
+  far ear 0.6 ms later (sdk reverb: a time between the ears per tap); tails 0.4-1.6 s in streets (quieter), 2.5-3.5 s
+  under a ceiling; each bounce darker (a one pole high cut per tap) and the ceiling bounces off the even spacing (it
+  rang metallic). The user: louder echoes and the side heard, the underpass good.
+- A chase cam engine cut out once on a final lap, back on a view change; not caught in a logged run (bin 11's
+  capture had no gap in the race). Open: a logged run that catches it.
+
+## 2026-11-29 - audio: Street reverb (branch reverb-trace, sdk street-reverb; the first version)
 - Two logged races (PGR2_REVERB_LOG, PGR2_STREET_LOG; the second with the user's save copied into this build's hdd):
   the game's zone byte (M+0xBE0) stayed 0x45 and t 0 throughout, presets 1/3, through an underpass too: PGR2's race
   reverb is one preset wherever the car is. The probe read narrow streets at 23-30 m with facades 17-66 m high,
