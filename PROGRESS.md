@@ -2,7 +2,7 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
-## 2026-11-30 - replay blur as a camera lens (branch camera-dof, main repo and sdk; Metal; not in main)
+## 2026-11-30 - replay blur as a camera lens (branch camera-dof, main repo and sdk; Metal; merged into main 2026-11-30)
 - The console's replay blur (0x17FF36 -> 0x8C160): the frame shrunk to 320x240 without looking at depth (0x8B7E0),
   blended back by the depth buffer. A sharp car's colour so gets into the background around it: a halo.
 - `depth_of_field` (1 by default, 0 the console's; Recomp > Display "Replay Blur": Console / Camera Soft / Camera /
@@ -24,6 +24,23 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   Soft and Strong strengths, a foreground blur in view, shimmer in motion (stills only), borderless at the display's
   size, Windows build, smoke.sh. Test files in `.local/replay` (short.pad: the first two demos).
 - Next: the user's look at it in motion; then per pixel motion blur if wanted (camera and cars; not started).
+
+## 2026-11-30 - audio: mixer lock (T9) and the engine cut-out caught (branch audio-cutout-t9, sdk audio-cutout-t9)
+- T9 measured (sdk dsound, XBE_DSOUND_LOG every 5 s): in a full race a 1024 frame block held g_lock 2.2 ms; the
+  title's calls (about 15000 a second) waited up to 2.5 ms, about 1 ms a block in all, though they hold it only
+  microseconds themselves. Blocks are now mixed in 256 frame pieces (XBE_DSOUND_PIECE, 0 the old way) and a call
+  waiting at a piece's end goes first (it lost the race for the lock otherwise): the longest wait 0.66 ms. The
+  snapshot rework and the per-sample "cheap wins" are not needed (HostPtr is an add, assign does not allocate).
+  Muted recorded race (race.pad) played through; not yet listened to on its own.
+- The cut-out, caught by a new always-on watch (sdk dsound: an FX-in bin fed but unheard for 0.3 s logs why and the
+  voices' state): in the user's chase cam race (two cut-outs, about 15 s and 28 s in) every car's engine voices, all
+  six FX-in bins at once, were set by the game to 188 Hz (DSBFREQUENCY_MIN), for 2.5-9 s, back on a camera change.
+  The voice update 0x123910 gives SetFrequency the wave's rate x a multiplier, raised to 188 when below (0x124178):
+  the multiplier = curve(+0x6C, kept at +0x9C) x the emitter's Doppler factor (+0x54 -> +0xC4) x curve(+0x74), so
+  one of these went to about 0 or not a number for every car together. src/game/engine_pitch.cpp (always on, a
+  line only when a voice reaches or leaves the floor) logs the parts. The next race (with PGR2_DOPPLER_LOG) did not
+  cut out, so not yet known which part; Doppler is suspected (it alone depends on the camera), not shown.
+- Next: the logging stays in, so the next cut-out in normal play names the part; then fix it.
 
 ## 2026-11-29 - audio: the filter's parametric EQ (T4; branch reverb-trace, sdk street-reverb; built, not heard)
 - 0x126F80 builds PGR2's DSFILTERDESC from a sound's own settings (copied at 0x122B80): flags bit 0 the DLS2 low
