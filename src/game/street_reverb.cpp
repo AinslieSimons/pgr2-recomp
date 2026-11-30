@@ -1,4 +1,4 @@
-// A reverb shaped by the street around the listener (Recomp > Sound > Reverb: Street), measured against the city's
+// A reverb shaped by the street around the listener (Recomp > Game > Reverb: Street), measured against the city's
 // triangles (sdk gpu/world_geometry.h) and handed to the host reverb (audio/reverb.h Street) through app reverb_street.
 // Not the console's: PGR2's race reverb is one preset whatever the street (FINDINGS "Sound").
 //
