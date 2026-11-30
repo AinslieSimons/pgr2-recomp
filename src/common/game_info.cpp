@@ -137,7 +137,7 @@ uint32_t smoke_duration = 100;    // tyre smoke and dust, percent of the console
 uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of the console's 50, each smaller (src/game/smoke.cpp)
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
-bool full_engine_sound = true;    // the player's car keeps the uncompressed engine bank in big races too (src/game/sound_banks.cpp)
+bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
@@ -237,7 +237,7 @@ const app::GameInfo app::kGame = {
                 {"engine_distortion", &pgr2::engine_distortion, nullptr, "Engine distortion",
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
                 {"full_engine_sound", &pgr2::full_engine_sound, nullptr, "Full engine sound",
-                 "On by default: your car keeps its uncompressed engine sounds in single player races of any size (the console only up to 4 cars; about 1.1 MB more memory); off as the console; from the next race."},
+                 "On by default: every car's engine from its uncompressed sounds (the console only yours, in races of up to 4 cars; about 1.1 MB more memory a car); off as the console; from the next race."},
                 {"street_reverb", &pgr2::street_reverb, nullptr, "Street reverb",
                  "Off by default (the game's one reverb): on, echoes and a tail shaped by the street around the camera, its width, its buildings' height and any ceiling; at once."},
                 {"engine_distortion_smooth", &pgr2::engine_distortion_smooth, nullptr, "Smooth engine distortion",

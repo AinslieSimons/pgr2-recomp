@@ -417,7 +417,7 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Off", u"Console", u"Smooth"}; },
      [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
      [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
-    {u"Engine Samples", u"Full: your car's engine uncompressed in any single player race. Next race on.",
+    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
      [] { return Choices{u"Console", u"Full"}; },
      [] { return uint32_t(full_engine_sound); },
      [](uint32_t i) { full_engine_sound = i != 0; }},

@@ -2,6 +2,30 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: uncompressed engines for every car (Engine Samples; built, not heard)
+- Asked: before merging, uncompressed by default for all cars, with more memory if needed. Engine Samples: Full (the
+  default) now covers every car in races, split screen, replays and demos; replaces the player-only rule below.
+- `src/game/sound_banks.cpp`, in the race's car loop: a plain definition becomes `_PCM`. An `_AI` definition is kept
+  and its bank name changed to the full bank's (0x1309C0, before the search by name, so cars share one copy) where the
+  two banks hold the same loops in the same slots: 81 of the disc's 104 cars, 78 banks. The other 23 take `_PCM`, made
+  for the full bank: 966Turbo BentleyGT Boxster Caterham7 Civic default E_Type F250 F550 F575 Feroce FocusRS GolfR32
+  GT1 GT3 Integra KZ1 RS6 S2000 S7R Vanquish XLR Z4 (loops reordered or replaced in some; others only a weak match,
+  8-18 dB). DLC cars also take `_PCM`.
+- The match: every pair decoded and compared in memory, the stretch to whole ADPCM blocks undone; "same" is equal wave
+  counts, every loop 20 dB or better and lengths within 64 samples.
+- The disc has no uncompressed RX7: RX7.xwb is itself 10 ADPCM loops. Mini, CC_VBS, GT40_2002, Mustang, SL55,
+  SVT_Lightning and XKR have one ADPCM loop each in the full bank.
+- Memory: about 1.1 MB more for each car model; no allowance changed. The banks go on the title's heap (virtual
+  memory), which the runtime does not hold to 64 MB. MmQueryStatistics' count read 29 MB free at boot and 0 KB at race
+  load already before any car's bank, so the title sees the same 0 (the log now gives the count with each bank).
+- Evidence (Mac, muted): the in-car recording (6 cars) and the five demos, each to its end, no crash, fatal line,
+  failed bank read or mixer warning. Every engine bank loaded was the full one (RX7 aside); the demos had both rules
+  (S2000 and Integra took _PCM, Supra_AI kept). The drive's racing minute: -14.6 dBFS RMS, as with Console.
+- Not checked: heard by anyone; the 23 cars' sound as computer cars (the _PCM definition is the one the console uses
+  for them only in small replays); DLC cars; split screen; an 8 car field; a long session's memory; the menu rows on
+  screen; Console after this change; Windows. scripts/smoke.sh cannot run on macOS.
+- Next: the user compares Console and Full by ear.
+
 ## 2026-11-30 - audio: the player's full engine bank in big races (Engine Samples; built, not heard)
 - Recomp > Game > Engine Samples: Console / Full (setting full_engine_sound, `PGR2_FULL_ENGINE`; default Full; from
   the next race). Full: in single player (0x383814 = 1) the car loop's definition for the player is `_PCM` whatever the
