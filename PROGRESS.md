@@ -2,6 +2,23 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: the player's full engine bank in big races (Engine Samples; built, not heard)
+- Recomp > Game > Engine Samples: Console / Full (setting full_engine_sound, `PGR2_FULL_ENGINE`; default Full; from
+  the next race). Full: in single player (0x383814 = 1) the car loop's definition for the player is `_PCM` whatever the
+  field, the game's own choice below 5 cars. `src/game/sound_banks.cpp` (was sound_bank_log.cpp) appends it to the
+  object's copy of the name, for the car loop's call alone (return 0x12BB64). Split screen, replays, demos and the
+  other cars unchanged. Pause in Background moved to the Display page (the Game page holds 10 rows).
+- Evidence (Mac, the in-car recording muted, 6 cars, once each way, both to its end, no crash or fatal line): on, F246_PCM
+  and F246.xwb (10 PCM, 1479322 bytes of wave data, no failed read); off, F246 and F246_AI.xwb (10 ADPCM, 416052).
+  So 1.06 MB more. The recorded mix's racing minute: -14.6 dBFS RMS both ways, 5 s windows within 1 dB (radio and all
+  sounds, so it only shows nothing went missing).
+- How much differs (decoded in memory, F246, F355, Enzo, 30 loops): the ADPCM loops are the same recordings, stretched
+  by up to 32 samples to fill whole 64 sample blocks; with the stretch undone, the difference is 27 to 50 dB under the
+  loop. So expect a small difference by ear, perhaps none through the distortion.
+- Not checked: heard by anyone; the menu rows on screen; a race of 4 cars or fewer; DLC cars; split screen; a replay;
+  Windows. scripts/smoke.sh cannot run on macOS.
+- Next: the user compares Engine Samples Console and Full by ear.
+
 ## 2026-11-30 - audio: which engine banks a race loads, logged (branch claude/engine-sound-study-adf84e)
 - Asked after a study of replacing the engine sounds. `src/game/sound_bank_log.cpp`, logging only, always on: each sound
   definition (0x11D670) with its car slot, the slot's type and the two counts 0x12BA27 chooses by, and each wave bank

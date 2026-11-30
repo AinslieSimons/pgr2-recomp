@@ -580,7 +580,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
   With N the dword at 0x2973A0 (it matched the cars loaded) and L the dword at 0x383814 (1 driving, 0 in demo replays;
   the local players, by this use), by the slot's type (0x39B31C + slot x 0x2498):
   type 0: `_PCM` if L = 1 and N <= 4, or L > 1 and N <= 2, else plain. Others: `_PCM` if L = 0 and N <= 2, else `_AI` for
-  types 1, 2 and 4. **So in a 6 car race the player's own engine plays from the ADPCM bank.**
+  types 1, 2 and 4. **So in a 6 car race the player's own engine plays from the ADPCM bank** (Engine Samples: Full gives the player `_PCM`
+  there too). The ADPCM loops (F246, F355, Enzo) are the PCM ones stretched by up to 32 samples to whole 64 sample
+  blocks; with that undone they differ by -27 to -50 dB.
 - **[PGR2]** The music volume is the float 0x367528 (0 to 1; Instant Action from the title runs at the default 0.7,
   a player's game at their setting). The menus' music carries it in its mix bin levels (-577 mB full, -1179 half);
   in races the radio goes to effect send 14 alone at 0 mB, its samples at full scale, and the DSP image applies the
