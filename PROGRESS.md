@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-29 - a crash after 76 minutes in the reporter's merged build: Dear ImGui's Metal buffer cache
+The session before this one (night, Chicago) aborted: NSGenericException, "Collection was mutated while being
+enumerated", in imgui_impl_metal's dequeueReusableBufferOfLength, from Present. **A fault in the fetched library**
+(build/macapp/_deps/imgui-src/backends/imgui_impl_metal.mm, not the lighting work): it locks @synchronized on
+self.bufferCache and, inside, replaces that array (the once a second purge), so the completion handler, which locks
+the new one, can add while the new one is being walked. The frame counter was on (ImGui draws every frame then).
+Likely cure: [self.bufferCache setArray:survivors], applied as a patch at fetch time. Not done.
+The terminal's text is the only trace; the game's log stops with no exit line (kept: .local/lighting/play-session-before-retry.log).
+
 ## 2026-11-28 - soft lamp shadows, gentler lamps at night, day tunnel lamps elsewhere, a bake of every city (branch global-lighting)
 Asked: the fixes, before baking every city (MACOS.md has how each works).
 - Soft shadows: a lamp is a 0.6 m ball, 16 rays. Night's look: keep 100, boost 50 (day and rain unchanged: 100, 200,
