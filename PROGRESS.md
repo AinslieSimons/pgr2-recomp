@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: which engine banks a race loads, logged (branch claude/engine-sound-study-adf84e)
+- Asked after a study of replacing the engine sounds. `src/game/sound_bank_log.cpp`, logging only, always on: each sound
+  definition (0x11D670) with its car slot, the slot's type and the two counts 0x12BA27 chooses by, and each wave bank
+  read from disc with its PCM and ADPCM wave counts (0x130740). A bank still loaded is not logged again.
+- Mac, muted, input recordings. A driven race (6 cars, 0x383814 = 1): **the player's F246 loaded the plain definition
+  and F246_AI.xwb, all ADPCM**, as the other five did. So in a full race every engine is compressed. Demo replays
+  (0x383814 = 0): 6 cars all _AI banks; Chicago (1 car) plain, ADPCM; Florence (2 cars) the player's slot plain, ADPCM,
+  the other car Mini_PCM with Mini.xwb (9 PCM, 1 ADPCM). All match 0x12BA27 as read. 0x2973A0 matched the number of
+  car definitions each time (6, 2, 1).
+- The demos run stopped in the fourth replay (the log: "the window closed", exit 0; not by the script, cause not
+  known), so Barcelona was not logged. The in-car recording ran to its end; no crash or fatal line in either log.
+  scripts/smoke.sh cannot run on macOS. Windows not built.
+- Not seen yet: a driven race of 4 cars or fewer (by the code the player gets _PCM and the full bank).
+- Next: if wanted, give the player's car the full bank in bigger fields too (about 1.1 MB more for one car).
+
 ## 2026-11-29 - audio: the filter's parametric EQ (T4; branch reverb-trace, sdk street-reverb; built, not heard)
 - 0x126F80 builds PGR2's DSFILTERDESC from a sound's own settings (copied at 0x122B80): flags bit 0 the DLS2 low
   pass (mode 1), bit 1 the EQ (mode 2), both mode 3; EQ centre in coefficient 2 (the FC form), gain in 3 (16383 g,
