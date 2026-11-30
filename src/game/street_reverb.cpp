@@ -113,6 +113,8 @@ audio::Street Model(const Street& s, float pan) {
         if (out.taps >= audio::Street::kMaxTaps || path / kSound > 0.38f) return;
         const float g = kReflGain * gain * std::pow(1 - kWallLoss, float(bounces)) * kNear / (kNear + path);
         if (g < kMinTap) return;
+        // each bounce loses some highs (stone, concrete, the air between): a later echo is duller, not a bright ring
+        out.dark[out.taps] = std::min(0.9f, 1 - std::pow(0.8f, float(bounces)));
         out.delay[out.taps] = path / kSound, out.gain[out.taps] = g, out.pan[out.taps] = p, out.taps++;
     };
     // the facades: how much each reflects, by its height
@@ -138,7 +140,10 @@ audio::Street Model(const Street& s, float pan) {
     if (s.ceiling > 0) {
         // the road and the ceiling: the listener about 1.5 m up, the bounces up and down between them
         const float h = s.ceiling + 1.5f;
-        for (int k = 1; k < 6; k++) add(2 * k * h - 3.0f * float(k & 1), k, 0.3f, 0.0f);  // (short: a colour more than an echo)
+        // (short: a colour more than an echo; evenly spaced they ring as a comb, the metallic tone, so each is moved off
+        // the even spacing as a real, uneven road and roof would)
+        static constexpr float kUneven[6] = {0, 1.0f, 0.83f, 1.11f, 0.91f, 1.07f};
+        for (int k = 1; k < 4; k++) add((2 * k * h - 3.0f * float(k & 1)) * kUneven[k], k, 0.3f, 0.0f);
     }
     // the tail: how enclosed the street is (its sky share) and how tall; Sabine for a length of street gives seconds for
     // any canyon (it treats the street as a closed room), so a mapping from measured streets and tunnels: 0.4 s open, up
