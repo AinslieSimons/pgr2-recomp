@@ -14,6 +14,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   smear along their motion; followed cars stay sharp or nearly (a little soft where they move against the camera); no
   bleed at the car silhouettes in the close crops; the logo and HUD untouched. One shot with the console's depth of
   field: blurred as well.
+- A car in one shot had hard edged dark patches with the blur on; that moment run twice more each way showed it alike
+  off and on, without them: a difference between runs.
 - Cost, 2560x1600, MSAA 4x, 60 fps cap, first two demos, replay view frames: GPU mean 15.31 and 15.34 ms off, 18.53 and
   18.45 on with up to 24 taps, 17.89 with up to 16 (one run; kept, no difference seen in a crop). Frames over 18.5 ms:
   8.1% off, 14.0% on. The tap count is only a small part of it; the rest was not broken down (full size motion pass,
