@@ -1,6 +1,6 @@
 import { LAYOUTS, ASPIRATION, CARS } from "./engines.js";
 import { DEFAULTS } from "./synth.js";
-import { parseName, guessRpm, blend, usable } from "./modbank.js";
+import { parseName, guessRpm, blend, usable, bankMix, trackDb } from "./modbank.js";
 import { gameBands } from "./tune.js";
 import { RESPONSES, makeResponse, normalise } from "./ir.js";
 import { BANDS, EQ_Q, interpolate, pitchAt, spectrum, tune, tuningAt, estimatePitch } from "./tune.js";
@@ -19,7 +19,7 @@ const GEARS = [3.2, 2.2, 1.65, 1.32, 1.1, 0.94];
 
 const state = {
   car: null, slots: [], source: "game", synth: {}, rev: 0.13, throttle: 0, gear: 0, speed: 0,
-  auto: null, sweep: null, keys: new Set(), tuning: null, custom: null, loading: 0, mod: [], modSolo: null, modGain: GAME_GAIN,
+  auto: null, sweep: null, keys: new Set(), tuning: null, custom: null, loading: 0, mod: [], modSolo: null, modGain: GAME_GAIN, bank: null,
 };
 let audio = null;
 
@@ -211,7 +211,7 @@ function carPreset() {
   for (const [key] of SLIDERS) showSlider($(`s_${key}`), state.synth[key]);
   if ($("response").value !== "own") $("response").value = aspiration === "na" ? "sports" : "road";
   setResponse(); sendSynth();
-  if (state.mod.length) $("modText").textContent = modSummary();
+  if (state.bank) drawLayers(); else if (state.mod.length) $("modText").textContent = modSummary();
 }
 
 function showSlider(input, value) {
@@ -270,12 +270,108 @@ function stopMod() {
   state.mod = []; state.modSolo = null;
 }
 
+// a mod bank with its own mix
+function stopBank() {
+  if (!state.bank) return;
+  for (const voice of state.bank.voices.values()) voice.source.stop();
+  state.bank = null;
+  $("bankControls").hidden = true;
+}
+
+async function loadBank() {
+  await startAudio();
+  const number = +$("bankPick").value;
+  $("modText").textContent = "Reading the bank…";
+  const response = await fetch(`api/mod?bank=${number}`);
+  if (!response.ok) { $("modText").textContent = `Could not read that bank. ${await response.text()}`; return; }
+  const mix = await response.json(), sounds = new Map();
+  await Promise.all(Object.keys(mix.sounds).map(async (key) => {
+    const wave = await fetch(`api/modwave?bank=${number}&wave=${key}`);
+    if (!wave.ok) throw new Error(await wave.text());
+    const buffer = await audio.context.decodeAudioData(await wave.arrayBuffer());
+    const data = buffer.getChannelData(0);
+    sounds.set(+key, { buffer, square: data.reduce((s, x) => s + x * x, 0) / data.length, name: mix.sounds[key] });
+  }));
+  stopMod(); stopBank(); drawMod();
+  state.bank = { name: mix.name, views: mix.views, sounds, voices: new Map(), muted: new Set() };
+  if (!mix.views[$("modView").value]) $("modView").value = mix.views.ext ? "ext" : "int";
+  $("bankControls").hidden = false;
+  drawLayers(); matchMod(); setSource("mod");
+}
+
+const bankTracks = () => state.bank.views[$("modView").value] ?? state.bank.views.ext ?? state.bank.views.int;
+
+function drawLayers() {
+  if (!state.bank) return;
+  const tracks = bankTracks();
+  $("layers").replaceChildren(...tracks.map((track, i) => {
+    const label = document.createElement("label"), box = document.createElement("input"), name = document.createElement("span"), now = document.createElement("span");
+    box.type = "checkbox"; box.checked = !state.bank.muted.has(track.label);
+    box.onchange = () => { if (box.checked) state.bank.muted.delete(track.label); else state.bank.muted.add(track.label); matchMod(); };
+    name.textContent = `${track.label} · ${track.loops.length} loop${track.loops.length > 1 ? "s" : ""}`; // names come from the file: text only
+    now.dataset.layer = i;
+    label.append(box, name, now);
+    return label;
+  }));
+  const top = Math.max(...tracks.flatMap((t) => t.loops.map((l) => l.end)));
+  $("modText").textContent = `${state.bank.name}: ${tracks.length} layers, ${tracks.reduce((a, t) => a + t.loops.length, 0)} placed loops, `
+    + `up to ${Math.round(top)} rpm. Revs follow the Redline slider (now ${state.synth.redline}). Pops, gear and other one-shot sounds are not played.`;
+}
+
+// loops start when they become audible and stop shortly after they fall silent
+function tickBank() {
+  const bank = state.bank, rpm = state.rev * state.synth.redline, t = audio.context.currentTime;
+  const angle = $("modView").value === "int" ? 0 : +$("angle").value;
+  const tracks = bankTracks(), mix = bankMix(tracks, rpm, state.throttle, angle, bank.muted);
+  audio.modBus.gain.setTargetAtTime(state.modGain, t, 0.05);
+  for (const [loop, v] of mix) {
+    let voice = bank.voices.get(loop);
+    if (!voice) {
+      const { buffer } = bank.sounds.get(loop.wave);
+      const gain = new GainNode(audio.context, { gain: 0 }), source = new AudioBufferSourceNode(audio.context, { buffer, loop: true });
+      source.playbackRate.value = Math.max(0.1, Math.min(8, v.rate));
+      source.connect(gain).connect(audio.modBus);
+      source.start(0, Math.random() * buffer.duration);
+      voice = { source, gain };
+      bank.voices.set(loop, voice);
+    }
+    voice.quiet = null;
+    voice.gain.gain.setTargetAtTime(v.volume, t, 0.015);
+    voice.source.playbackRate.setTargetAtTime(Math.max(0.1, Math.min(8, v.rate)), t, 0.015);
+  }
+  for (const [loop, voice] of bank.voices) {
+    if (mix.has(loop)) continue;
+    voice.gain.gain.setTargetAtTime(0, t, 0.015);
+    voice.quiet ??= t;
+    if (t - voice.quiet > 0.3) { voice.source.stop(); voice.gain.disconnect(); bank.voices.delete(loop); }
+  }
+  tracks.forEach((track, i) => {
+    const cell = document.querySelector(`[data-layer="${i}"]`);
+    if (!cell) return;
+    const playing = track.loops.filter((l) => mix.has(l)).length;
+    cell.textContent = playing ? `${trackDb(track, rpm, state.throttle, angle).toFixed(0)} dB · ${playing} playing` : "";
+  });
+}
+
+function matchBank() {
+  const loops = loopData();
+  if (!loops.length || loops.length !== state.slots.length) return;
+  const angle = $("modView").value === "int" ? 0 : +$("angle").value;
+  const ratios = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((rev) => {
+    const game = gameBands(loops, rev).reduce((a, x) => a + x, 0);
+    const mod = [...bankMix(bankTracks(), rev * state.synth.redline, 1, angle, state.bank.muted)]
+      .reduce((a, [loop, v]) => a + v.volume ** 2 * state.bank.sounds.get(loop.wave).square, 0);
+    return mod > 0 && game > 0 ? Math.sqrt(game / mod) : 0;
+  }).filter(Boolean).sort((a, b) => a - b);
+  if (ratios.length) state.modGain = GAME_GAIN * Math.max(0.02, Math.min(8, ratios[ratios.length >> 1]));
+}
+
 async function loadMod(fileList) {
   const files = [...fileList].filter((f) => /\.(wav|ogg|flac|mp3|aiff?)$/i.test(f.name))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   if (!files.length) { $("modText").textContent = "No audio files there. Sound banks (.bank) have to be extracted first, by you."; return; }
   await startAudio();
-  stopMod();
+  stopMod(); stopBank();
   $("modText").textContent = `Reading ${files.length} files…`;
   const saved = remembered(), failed = [], entries = [];
   for (const file of files.slice(0, 200)) {
@@ -377,6 +473,10 @@ function drawMod(failed, cut) {
 // One fixed gain for the whole set, so that the loops keep their own loudness against each other.
 function matchMod() {
   state.modGain = GAME_GAIN;
+  if (audio && state.bank) {
+    if ($("modMatch").checked) matchBank(); else state.modGain = GAME_GAIN * 0.5;
+    return;
+  }
   if (!audio || !$("modMatch").checked || !state.mod.length) return;
   const loops = loopData(), playing = usable(state.mod, $("modView").value);
   if (!playing.length || !loops.length || loops.length !== state.slots.length) return;
@@ -390,6 +490,7 @@ function matchMod() {
 }
 
 function tickMod() {
+  if (audio && state.bank) return tickBank();
   if (!audio || !state.mod.length) return;
   const rpm = state.rev * state.synth.redline, t = audio.context.currentTime;
   const mix = state.modSolo
@@ -505,7 +606,7 @@ $("synthSliders").innerHTML = SLIDERS.map(([key, label, min, max, step]) =>
   `<label class="row">${label}<input type="range" id="s_${key}" min="${min}" max="${max}" step="${step}"><output></output></label>`).join("");
 for (const [key] of SLIDERS) {
   $(`s_${key}`).oninput = (e) => { state.synth[key] = +e.target.value; showSlider(e.target); sendSynth(); };
-  $(`s_${key}`).onchange = () => { if (key === "redline") { matchMod(); $("modText").textContent = modSummary(); } scheduleTune(); };
+  $(`s_${key}`).onchange = () => { if (key === "redline") { matchMod(); if (state.bank) drawLayers(); else $("modText").textContent = modSummary(); } scheduleTune(); };
 }
 $("response").append(...Object.entries(RESPONSES).map(([key, r]) => new Option(r.label, key)), new Option("Own WAV", "own"));
 $("layout").append(...Object.entries(LAYOUTS).map(([key, l]) => new Option(l.label, key)));
@@ -560,7 +661,7 @@ addEventListener("keydown", (e) => {
     if (!audio) startAudio();
   }
   if (e.code === "KeyA" && !e.repeat) {
-    const order = state.mod.length ? ["game", "mod", "synth"] : ["game", "synth"];
+    const order = state.mod.length || state.bank ? ["game", "mod", "synth"] : ["game", "synth"];
     setSource(order[(order.indexOf(state.source) + 1) % order.length]);
   }
 });
@@ -568,13 +669,18 @@ addEventListener("keyup", (e) => { state.keys.delete(e.code); if (e.code === "Sp
 addEventListener("blur", () => state.keys.clear());
 
 $("modFolder").onchange = $("modFiles").onchange = (e) => { if (e.target.files.length) loadMod(e.target.files); };
-$("modView").onchange = () => changedMod();
+$("modView").onchange = () => { if (state.bank) { drawLayers(); matchMod(); } else changedMod(); };
+$("angle").oninput = (e) => { showSlider(e.target); matchMod(); };
+$("bankLoad").onclick = () => loadBank().catch((e) => { $("modText").textContent = `Could not load the bank: ${e.message}`; });
 $("modMatch").onchange = () => matchMod();
 $("modClear").onclick = () => {
-  stopMod(); drawMod(); $("modFolder").value = $("modFiles").value = "";
+  stopBank(); stopMod(); drawMod(); $("modFolder").value = $("modFiles").value = "";
   if (state.source === "mod") setSource("game");
 };
-["revs", "throttle", "master", "synthLevel", "clip", "wet", "strength"].forEach((id) => showSlider($(id)));
+["revs", "throttle", "master", "synthLevel", "clip", "wet", "strength", "angle"].forEach((id) => showSlider($(id)));
+const bankNames = await (await fetch("api/mods")).json();
+$("bankBar").hidden = !bankNames.length;
+$("bankPick").append(...bankNames.map((n, i) => new Option(n, i)));
 const names = await (await fetch("api/cars")).json();
 $("car").append(...names.map((n) => new Option(`${CARS[n]?.[0] ?? n}  [${n}]`, n)).sort((a, b) => a.text.localeCompare(b.text)));
 $("car").onchange = (e) => { e.target.blur(); pickCar(e.target.value); };

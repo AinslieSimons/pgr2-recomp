@@ -19,6 +19,7 @@
   .scroll { overflow-x: auto; }
   td input[type=number] { width: 70px; } td button { padding: 1px 6px; font-size: 12px; } td select { padding: 1px; font-size: 12px; }
   td.file { max-width: 220px; overflow-wrap: anywhere; }
+  #layers label { display: grid; grid-template-columns: 20px minmax(0, 1fr) 150px; gap: 6px; font-size: 12px; }
   #rpmText { font-size: 30px; font-variant-numeric: tabular-nums; }
   canvas { width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -88,12 +89,22 @@ It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Syn
 </div>
 
 <section>
-  <h2>Car-mod loops (your own folder of WAVs)</h2>
-  <p class="note">For engine loops <b>already extracted</b> to audio files, for example from a car mod you may use.
-  This page does not open or unpack sound banks. Give each loop its revs; the page blends them itself (not as the mod
+  <h2>Car mods (a mod bank, or your own folder of WAVs)</h2>
+  <p class="note"><b>A mod bank</b> listed when the server started plays with the layers, rev ranges, recorded revs and
+  volume curves stored in it (unprotected 16-bit banks only; its effects are not applied). Or use <b>a folder</b> of loops <b>already extracted</b> to audio files, for example from a car mod you may use.
+ Give each loop its revs; the page blends them itself (not as the mod
   does), by revs and, where the files say so, on / off throttle. A free download does not by itself allow reuse:
-  check the mod's terms. Files are read in this browser tab only; their names and your table settings are
-  remembered by this browser.</p>
+  check the mod's terms. All of it stays on this machine. For a folder, the browser
+  remembers file names and your table settings.</p>
+  <div class="bar" id="bankBar" hidden>
+    <label>Mod bank <select id="bankPick"></select></label>
+    <button id="bankLoad">Load bank with its own mix</button>
+  </div>
+  <div id="bankControls" hidden>
+    <label class="row">Listen angle<input type="range" id="angle" min="0" max="180" step="5" value="0"><output></output></label>
+    <p class="note">The bank's own “event cone angle” fade; outside view only. Untick layers to hear them apart.</p>
+    <div id="layers"></div>
+  </div>
   <div class="bar">
     <label>Folder <input type="file" id="modFolder" webkitdirectory></label>
     <label>or files <input type="file" id="modFiles" multiple accept="audio/*,.wav"></label>

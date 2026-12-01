@@ -14,7 +14,11 @@ import struct
 import sys
 import urllib.parse
 
+from fmodbank import Bank
+
 HERE = pathlib.Path(__file__).resolve().parent
+# car-mod banks to offer, one path per line (a git-ignored file); --mod adds more
+MOD_LIST = HERE.parent.parent / ".local" / "engine-sandbox" / "mods.txt"
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript"),
@@ -205,7 +209,35 @@ class Cars:
         return {"name": name, "slots": slots}
 
 
-def handler(cars):
+class Mods:
+    """The mod banks named on the command line or in MOD_LIST; the page can only pick from these."""
+
+    def __init__(self, paths):
+        self.paths = []
+        for path in paths:
+            path = pathlib.Path(path).expanduser().resolve()
+            if path.is_file() and path.suffix.lower() == ".bank" and path not in self.paths:
+                self.paths.append(path)
+            else:
+                print(f"mod bank skipped (not a .bank file, or listed twice): {path}", file=sys.stderr)
+        self.open = {}
+
+    def bank(self, number):
+        if not 0 <= number < len(self.paths):
+            raise KeyError(number)
+        if number not in self.open:
+            self.open[number] = Bank(self.paths[number])
+        return self.open[number]
+
+    def mix(self, number):
+        bank = self.bank(number)
+        views = bank.engine()
+        waves = sorted({x["wave"] for tracks in views.values() for t in tracks for x in t["loops"]})
+        return {"name": bank.path.stem, "views": views,
+                "sounds": {w: bank.sounds[w]["name"] for w in waves}}
+
+
+def handler(cars, mods):
     class Handler(http.server.BaseHTTPRequestHandler):
         def send(self, body, kind, status=200):
             self.send_response(status)
@@ -229,10 +261,19 @@ def handler(cars):
                     return self.send(json.dumps(cars.names).encode(), "application/json")
                 if url.path == "/api/car":
                     return self.send(json.dumps(cars.car(query["name"])).encode(), "application/json")
+                if url.path == "/api/mods":
+                    return self.send(json.dumps([p.stem for p in mods.paths]).encode(), "application/json")
+                if url.path == "/api/mod":
+                    return self.send(json.dumps(mods.mix(int(query["bank"]))).encode(), "application/json")
+                if url.path == "/api/modwave":
+                    sound = int(query["wave"])
+                    if sound < 0:
+                        raise IndexError(sound)
+                    return self.send(mods.bank(int(query["bank"])).wav(sound), "audio/wav")
                 if url.path == "/api/wave":
                     entry = cars.bank(query["bank"])[int(query["wave"])]
                     return self.send(wav(entry), "audio/wav")
-            except (KeyError, IndexError, ValueError) as error:
+            except (KeyError, IndexError, ValueError, OSError, struct.error) as error:
                 return self.send(f"not found: {error}".encode(), "text/plain", 404)
             self.send(b"not found", "text/plain", 404)
 
@@ -246,9 +287,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--iso", default=str(HERE.parent.parent / "assets" / "pgr2.iso"))
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--mod", action="append", default=[], help="a car mod's .bank (GUIDs.txt beside it)")
     args = ap.parse_args()
+    listed = [x.strip() for x in MOD_LIST.read_text().splitlines()] if MOD_LIST.exists() else []
+    mods = Mods([x for x in listed if x and not x.startswith("#")] + args.mod)
     cars = Cars(Disc(args.iso))
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler(cars))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler(cars, mods))
     print(f"{len(cars.names)} cars. Open http://127.0.0.1:{args.port}/  (Ctrl+C stops)", flush=True)
     try:
         server.serve_forever()

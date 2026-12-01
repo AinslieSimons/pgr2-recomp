@@ -46,8 +46,20 @@ Use **A** to switch between them at the same revs. The synth's pitch comes from 
 redline, so it may not match the game loops' pitch; move **Pitch (semitones)** to line them up.
 **Copy settings** gives you a line to keep for a synth sound you like (settings are not saved).
 
-**Car-mod loops** (`modbank.js`) loads a folder of engine loops that have **already been extracted** to audio
-files, for example from a car mod. It doesn't open or unpack sound banks. It reads revs, on / off throttle and
+**A car mod's bank** (`fmodbank.py`) plays an Assetto Corsa style FMOD bank with its own engine mix. List the
+`.bank` paths, one per line, in `.local/engine-sandbox/mods.txt` (git-ignored), or start the server with
+`--mod <path>`; keep `GUIDs.txt` beside the bank. Then choose it under **Car mods** and press **Load bank with
+its own mix**. Read from `engine_ext` / `engine_int`: the loops on the `rpms` parameter, their rev ranges,
+autopitch revs and fades, and each track's volume by revs, throttle and listening angle; each layer can be
+switched off. Only plain 16-bit PCM banks are read, in memory; nothing is decrypted or unpacked to disk.
+Assumed, not confirmed against FMOD or the game: the volume curves add in dB with straight lines between
+points, fades are equal-power, pitch is revs / recorded revs. Not applied: track faders without automation,
+effects, distance, and one-shot or randomised sounds (pops, shifts, limiter). The layout was worked out from one
+bank: others may not read. On that bank, 61 of 64 loops matched their recorded revs better than five wrong
+values (V8 firing harmonics), and the long layers' crossfades keep a steady level.
+
+**A folder of loops** (`modbank.js`) loads a folder of engine loops that have **already been extracted** to audio
+files, for example from a car mod. It reads revs, on / off throttle and
 inside / outside from each file's name where it can; you can type or change them. It blends neighbouring loops by
 revs (equal power), and on and off throttle loops by throttle. This is the sandbox's own blend, not the mod's:
 the mod's curves, effects and one-shot sounds aren't read. Set **Redline** to the mod engine's. **Match overall
@@ -81,6 +93,7 @@ disk. Don't commit or share anything saved from it.
 node tools/engine-sandbox/check.mjs            # basic synth
 node tools/engine-sandbox/check-detailed.mjs   # detailed synth
 node tools/engine-sandbox/check-mod.mjs        # car-mod importer: names, blend
+node tools/engine-sandbox/check-bank.mjs       # listed mod banks; needs the server running
 node tools/engine-sandbox/tunecheck.mjs        # tuning on every car; needs the server running
 ```
 

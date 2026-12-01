@@ -2,6 +2,16 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - tools: sandbox plays a car mod's FMOD bank with its own mix (not heard)
+- Asked: try a downloaded Assetto Corsa F355 pack. Its bank is unencrypted FSB5 PCM16 (89 sounds). The engine
+  layers are named F458, so probably not 355 recordings. Its ui description says "Decrypted by ACTK" (apparently
+  about the car data, which the reader does not touch); the audio's origin and licence are unknown. Local test only:
+  nothing from it is in git, and the path is in the git-ignored `.local/engine-sandbox/mods.txt`.
+- `fmodbank.py` reads placement, autopitch revs, fades and track volume curves for engine_ext / engine_int; the page
+  plays them (11 layers / 93 loops outside, 10 / 80 inside), layers switchable. Curve combination assumed.
+- Evidence: check-bank.mjs passes (steady fade power in the long layers); 61 of 64 loops fit their recorded revs
+  better than 5 wrong values; muted browser run loads 66 sounds in 1.7 s, no console errors. Nobody has listened.
+
 ## 2026-11-30 - tools: sandbox car-mod loop importer; revs and throttle sliders fixed (not heard)
 - Asked: an importer for car-mod engine sounds. `tools/engine-sandbox` takes a folder of already-extracted loops
   (no bank unpacking), reads revs / throttle / view from names, has a table to correct them, and blends them itself

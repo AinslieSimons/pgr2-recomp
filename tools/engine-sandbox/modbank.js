@@ -43,6 +43,42 @@ export function guessRpm({ power, hz }, cylinders, redline) {
   return best ? Math.round(best.rpm / 50) * 50 : null;
 }
 
+// A mod bank's own mix (read by fmodbank.py) at some revs and throttle: which loops sound, how
+// loud and how fast. Assumptions, not confirmed against the game or FMOD: the revs, throttle and
+// listening-angle volume curves add up in dB; points join in straight lines (FMOD's curve shapes
+// are not read); an instrument's fades are equal-power; autopitch is revs / recorded revs.
+export function trackDb(track, rpm, throttle, angle = 0) {
+  const v = track.volume;
+  return (v.rpms ? line(v.rpms, rpm) : 0) + (v.throttle ? line(v.throttle, throttle) : 0)
+    + (v["Event Cone Angle"] ? line(v["Event Cone Angle"], angle) : 0);
+}
+
+export function bankMix(tracks, rpm, throttle, angle = 0, muted = new Set()) {
+  const out = new Map();
+  for (const track of tracks) {
+    if (muted.has(track.label)) continue;
+    const level = 10 ** (trackDb(track, rpm, throttle, angle) / 20);
+    for (const loop of track.loops) {
+      if (rpm < loop.start || rpm >= loop.end) continue;
+      const fade = loop.fades.reduce((a, curve) => a * Math.sqrt(Math.max(0, line(curve, rpm))), 1);
+      if (fade * level > 0.002) out.set(loop, { volume: fade * level, fade, rate: loop.recorded ? rpm / loop.recorded : 1 });
+    }
+  }
+  return out;
+}
+
+const line = (points, x) => {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    if (x <= x1) {
+      const [x0, y0] = points[i - 1];
+      return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    }
+  }
+  return points[points.length - 1][1];
+};
+
 // The entries that play for a view: those of that view, plus those whose view is unknown.
 export const usable = (entries, view) => entries.filter((e) => e.use && e.rpm > 0 && (view === "any" || e.view === "any" || e.view === view));
 
