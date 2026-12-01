@@ -2,6 +2,20 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - tools: engine sound sandbox (separate from the game; not heard)
+- Asked: a sandbox to try engine sounds on the game's cars, apart from the game code. `tools/engine-sandbox`
+  (README there): `python3 tools/engine-sandbox/server.py`, then http://127.0.0.1:8765/. Nothing in the build uses it.
+- Per car it plays the disc's loops with their own pitch and volume curves (read from the ISO in memory; no game audio
+  written), or a new sample-free synth with guessed engine type and redline, and takes the user's own WAV loops.
+- Learned: an engine record in `_PCM.dat` is 0xBC bytes (bank name, wave id, 2-point pitch curve at +0x50, 8-point
+  volume curve at +0x6C); wave = id - the bank's lowest id (+1 for GT40_2002 and Mustang, whose extra ADPCM wave comes
+  first; judged by pitch). Disc-wide, 667 of 1,002 loops' strongest pitch fits their curve this way, 383 shuffled.
+- Corrects the entry below, by that mapping: the single ADPCM wave in Mini, CC_VBS, GT40_2002, Mustang, SL55,
+  SVT_Lightning and XKR is not one the engine records use. Of the records, only RX7's are ADPCM.
+- Checked: `node tools/engine-sandbox/check.mjs` (13 engine types: level, firing pitch); in the built-in browser, muted,
+  all 104 cars loaded (default, F360, 966Turbo have no records read: synth only), source switch, own-WAV replace and
+  restore, drive keys. Not heard, and not compared with the in-game sound.
+
 ## 2026-11-30 - Engine Samples merged into main (not pushed)
 - The user asked. Main (camera blur, engine cut-out watch; sdk 076344a) merged into the branch, both Display page rows
   kept; the in-car recording muted on the merged build ran to its end, every car's full bank loaded, no failed read,

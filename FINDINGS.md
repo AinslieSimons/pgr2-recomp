@@ -584,6 +584,10 @@ The disc has no particle or effect data (no file or string names smoke or partic
   every car the PCM samples). For 81 of 104 cars the ADPCM bank's loops are the PCM ones in the same slots, stretched to
   whole 64 sample blocks (with that undone, 20 dB or more under the loop; F246, F355, Enzo 27-50 dB); the other 23
   reorder or replace loops or match only weakly. RX7.xwb is itself all ADPCM. List: `src/game/sound_banks.cpp`.
+  An engine record in `_PCM.dat` is 0xBC bytes: bank name, wave id at +0x20, a 2-point pitch curve at +0x50 and an 8-point
+  volume curve at +0x6C over rpm 0..1, in two sets (curve ids 192, 193; their roles unknown). Wave = id - the bank's
+  lowest id (GT40_2002, Mustang: + 1); inferred from unused waves and pitch (667 of 1,002 fit, 383 shuffled). By it,
+  only RX7's engine records use ADPCM waves. Reader and player: `tools/engine-sandbox`.
 - **[PGR2]** The music volume is the float 0x367528 (0 to 1; Instant Action from the title runs at the default 0.7,
   a player's game at their setting). The menus' music carries it in its mix bin levels (-577 mB full, -1179 half);
   in races the radio goes to effect send 14 alone at 0 mB, its samples at full scale, and the DSP image applies the
