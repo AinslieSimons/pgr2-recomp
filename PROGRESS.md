@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: Your Engine, the player's engine level (branch audio-player-engine, sdk engine-level)
+- The user asked for it (the player's engine a little quiet). Recomp > Game > Your Engine: Console / +3 dB (default) /
+  +6 dB / +9 dB (setting player_engine, dB, `PGR2_PLAYER_ENGINE`; at once). Skip Intro moved to the Display page, as
+  the Game page's 10 rows were taken.
+- SDK: app `sender_level(bin)`, a level for every voice sending to a mix bin, applied to its speaker levels, effect
+  sends and reverb send. `PlayerEngineLevel` (src/game/hooks.cpp) raises bin 11, the first car's effect bin, where all
+  of the player's engine layers send; in split screen only the first player's.
+- Evidence, the in-car recording muted at 0 and +6: bin 11 before its effect +6.0 dB, after it +2.1 (the distortion's
+  clip); bins 12-16 within 1 dB; the whole mix +0.9 dB, samples at full scale 49 to 176 in the last 110 s.
+  Not heard; scripts/smoke.sh cannot run on macOS.
+
 ## 2026-11-30 - audio: the engine cut-out was a NaN in our Doppler smoothing (fixed; branch audio-doppler-nan)
 - The user's race with the cut-out logging caught it: from 65.7 s to about 82 s every engine voice sat at 188 Hz with
   curve(+0x6C) normal and every emitter's Doppler factor (+0xC4) NaN (7FC00000); the factors were 0.94-1.08 again after

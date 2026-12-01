@@ -21,7 +21,7 @@ extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
 extern uint32_t depth_of_field, dof_strength;
 extern bool water_area_cull;
-extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
+extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler, player_engine;
 void InstallBakedAo();  // src/game/baked_ao.cpp
 void InstallStreetReverb();  // src/game/street_reverb.cpp
 bool StreetReverbPoll(audio::Street& out);  // src/game/street_reverb.cpp
@@ -29,6 +29,7 @@ const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
 float MusicLevel();                                 // src/game/hooks.cpp
+float PlayerEngineLevel(uint32_t bin);              // src/game/hooks.cpp
 bool DspEffect(uint32_t effect, int32_t* state, uint32_t words, float* samples, uint32_t frames);  // src/game/dsp_effects.cpp
 void FxSend(uint32_t effect, int32_t* state, uint32_t words, uint32_t voice, float* samples, uint32_t frames);
 }
@@ -96,6 +97,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0', pgr2::engine_distortion_smooth = *e == '2';
     if (const char* e = std::getenv("PGR2_FULL_ENGINE"); e) pgr2::full_engine_sound = *e != '0';
+    if (const char* e = std::getenv("PGR2_PLAYER_ENGINE"); e) pgr2::player_engine = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
@@ -141,6 +143,7 @@ uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of th
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
+uint32_t player_engine = 3;       // the player's engine, dB over the console's level, 0 to 12 (src/game/hooks.cpp PlayerEngineLevel)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
@@ -247,6 +250,8 @@ const app::GameInfo app::kGame = {
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
                 {"full_engine_sound", &pgr2::full_engine_sound, nullptr, "Full engine sound",
                  "On by default: every car's engine from its uncompressed sounds (the console only yours, in races of up to 4 cars; about 1.1 MB more memory a car); off as the console; from the next race."},
+                {"player_engine", nullptr, &pgr2::player_engine, "Your engine (+dB)",
+                 "3 by default, 0 the console's level: your car's engine louder against the other cars and the rest of the mix, up to 12 dB; at once."},
                 {"street_reverb", &pgr2::street_reverb, nullptr, "Street reverb",
                  "Off by default (the game's one reverb): on, echoes and a tail shaped by the street around the camera, its width, its buildings' height and any ceiling; at once."},
                 {"engine_distortion_smooth", &pgr2::engine_distortion_smooth, nullptr, "Smooth engine distortion",
@@ -292,4 +297,5 @@ const app::GameInfo app::kGame = {
     .fills_narrow_screens = true,  // a 16:10 screen: the 4:3 mode, its 3D views widened (src/game/hooks.cpp ApplyAspect)
     .menu = pgr2::Menu,  // the Recomp page's sections, shown by the settings window too (src/game/settings_entry.cpp)
     .fill_follows_live = true,  // its views are reshaped when that changes in play (hooks.cpp Reshape)
+    .sender_level = pgr2::PlayerEngineLevel,  // Your Engine: the player's engine louder
 };

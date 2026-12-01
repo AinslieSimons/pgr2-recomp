@@ -43,6 +43,7 @@ extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, bak
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
     engine_distortion_smooth, street_reverb, full_engine_sound;
+extern uint32_t player_engine;
 extern uint32_t smoke_duration, smoke_density, doppler;
 extern uint32_t depth_of_field, dof_strength;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
@@ -96,7 +97,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150}, kPlayerEngine = {0, 3, 6, 9},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -392,6 +393,10 @@ const std::vector<Row> kDisplay = {
     {u"Pause in Background", u"The game stops while another window is in front.", OnOff,
      [] { return uint32_t(app::Get().pause_unfocused); },
      [](uint32_t i) { app::Get().pause_unfocused = i != 0; }},
+    // here because the Game page's 10 rows are taken
+    {u"Skip Intro", u"No intro movies. At the next start.", OnOff,
+     [] { return uint32_t(skip_intro); },
+     [](uint32_t i) { skip_intro = i != 0; }},
 #ifdef __APPLE__
     {u"Replay Blur", u"Replays and demos: Camera blurs as a lens would. Console is the original soft blur.",
      [] { return Choices{u"Console", u"Camera Soft", u"Camera", u"Camera Strong"}; },
@@ -428,13 +433,14 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Console", u"Full"}; },
      [] { return uint32_t(full_engine_sound); },
      [](uint32_t i) { full_engine_sound = i != 0; }},
+    {u"Your Engine", u"Your car's engine against the rest of the mix. Console is the game's own level.",
+     [] { return Choices{u"Console", u"+3 dB", u"+6 dB", u"+9 dB"}; },
+     [] { return Nearest(kPlayerEngine, player_engine); },
+     [](uint32_t i) { player_engine = kPlayerEngine[i]; }},
     {u"Reverb", u"Street: echoes and a tail shaped by the street, its buildings and any tunnel. Console: the game's one.",
      [] { return Choices{u"Console", u"Street"}; },
      [] { return uint32_t(street_reverb); },
      [](uint32_t i) { street_reverb = i != 0; }},
-    {u"Skip Intro", u"No intro movies. At the next start.", OnOff,
-     [] { return uint32_t(skip_intro); },
-     [](uint32_t i) { skip_intro = i != 0; }},
     {u"Xbox Live DLC", u"Cities and cars from your packs. At the next start.", OnOff,
      [] { return uint32_t(dlc); },
      [](uint32_t i) { dlc = i != 0; }},

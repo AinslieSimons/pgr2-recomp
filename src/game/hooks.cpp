@@ -143,7 +143,7 @@ X86_FUNC(sub_00024DE0) {
 
 namespace pgr2 {
 extern bool skip_intro, hide_hud;
-extern uint32_t race_fps;
+extern uint32_t race_fps, player_engine;
 extern uint32_t fov_percent, draw_distance_percent;
 void ApplyDetail();                    // src/game/detail.cpp
 void MirrorFarBefore(uint32_t camera);
@@ -475,6 +475,16 @@ float MusicLevel() {
     float f;
     std::memcpy(&f, &kernel::G<uint32_t>(0x367528), 4);
     return f == f ? f : 1.0f;
+}
+
+// Your Engine (player_engine, dB over the console's): the player's car's engine layers all send to mix bin 11, the first
+// car's effect bin (one bin a car, 11 to 16, FINDINGS "Sound"), so every voice sending there is raised, its speaker
+// levels and its sends alike (GameInfo::sender_level). In split screen only the first player's.
+float PlayerEngineLevel(uint32_t bin) {
+    static uint32_t db = ~0u;
+    static float level = 1.0f;
+    if (db != player_engine) db = player_engine, level = std::pow(10.0f, float(std::min<uint32_t>(db, 12)) / 20.0f);
+    return bin == 11 ? level : 1.0f;
 }
 }  // namespace pgr2
 
