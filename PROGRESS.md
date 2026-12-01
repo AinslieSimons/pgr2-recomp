@@ -2,6 +2,28 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - motion blur stage 2: the blur (branch motion-blur, main repo and sdk; not in main)
+- sdk `MetalBackend::MotionBlur`, after the lens blur (or, with `depth_of_field` 0, after the console's blend), before
+  the HUD: each pixel's blur from stage 1's motion (RGBA16F: x, y, view depth, length), the longest in each tile and its
+  eight neighbours (tiles of 3% of the picture's height, also the longest blur each way), then McGuire et al's
+  depth aware gather, 8 to 16 taps, half of them along the pixel's own motion, jittered by a still noise pattern. Pixels
+  with nothing moving near are left as they are.
+- Setting `motion_blur` (percent, 100: half of each frame's motion, a 180 degree shutter; 0 off), `PGR2_MOTION_BLUR`,
+  Recomp > Display "Motion Blur" (Off / Subtle 50 / Film 100 / Strong 200). On by default.
+- Seen in the first two demos, 1280x800, 30 fps lock (14 shots, blur off against on): backgrounds, kerbs and barriers
+  smear along their motion; followed cars stay sharp or nearly (a little soft where they move against the camera); no
+  bleed at the car silhouettes in the close crops; the logo and HUD untouched. One shot with the console's depth of
+  field: blurred as well.
+- Cost, 2560x1600, MSAA 4x, 60 fps cap, first two demos, replay view frames: GPU mean 15.31 and 15.34 ms off, 18.53 and
+  18.45 on with up to 24 taps, 17.89 with up to 16 (one run; kept, no difference seen in a crop). Frames over 18.5 ms:
+  8.1% off, 14.0% on. The tap count is only a small part of it; the rest was not broken down (full size motion pass,
+  tile passes, a copy, another multisampled resolve).
+- Not checked: how it looks in motion (stills only: noise, tile edges, flicker at cuts), the other three demos, night,
+  a replay of the user's, pause, the menu row on screen, Subtle and Strong, cost at other sizes, Windows, smoke.sh.
+  As in stage 1, no blur in views without the depth of field; wheels, smoke, glass, reflections and shadows under cars
+  take the motion of whatever their pixel's depth says (a car's shadow smears with the road).
+- Next: the user's look at it in motion; cheaper passes; stage 3, the other replay views.
+
 ## 2026-11-30 - motion blur stage 1: each pixel's motion, shown (branch motion-blur, main repo and sdk; no blur yet; not in main)
 - `src/game/motion.cpp`: at the camera's depth of field draw, the camera's view (+0xF0) and projection (+0x130, kept
   for the last frame too: the TV cameras zoom while standing still) and each car's rows (+0x14) give a view to view

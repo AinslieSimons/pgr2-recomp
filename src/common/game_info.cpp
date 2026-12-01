@@ -18,7 +18,7 @@ extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
-extern uint32_t depth_of_field, dof_strength;
+extern uint32_t depth_of_field, dof_strength, motion_blur;
 extern bool water_area_cull;
 extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
 void InstallBakedAo();  // src/game/baked_ao.cpp
@@ -79,6 +79,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_CUBE_ALL"); e) pgr2::reflection_every_frame = *e == '1';
     if (const char* e = std::getenv("PGR2_DOF"); e) pgr2::depth_of_field = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DOF_STRENGTH"); e) pgr2::dof_strength = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_MOTION_BLUR"); e) pgr2::motion_blur = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBES"); e) pgr2::car_cubes = *e == '1';
     if (const char* e = std::getenv("PGR2_CAR_CUBE_EVERY"); e) pgr2::car_cube_every = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBE_BUDGET"); e) pgr2::car_cube_budget = *e == '1';
@@ -144,6 +145,7 @@ bool smoke_physics = true;         // smoke stirred by the cars driving through 
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
 uint32_t depth_of_field = 1;      // the replay blur: 1 as a lens would (src/game/lens_blur.cpp), 0 the console's; Metal
 uint32_t dof_strength = 100;      // the lens blur's widest radius, percent (100: 1.2% of the picture's height)
+uint32_t motion_blur = 100;       // replays' motion blur, percent of a film camera's (0 off; src/game/motion.cpp); Metal
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
 uint32_t raster_w_world = 1;      // W-buffered draws' depth from their vertices: 0 cars only, 1 also the reflections, 2 also the race view (src/game/draw_filter.cpp)
 bool car_cube_budget = true;      // while frames run over budget the farthest cars' cubes rest first (src/game/car_reflections.cpp)
@@ -220,6 +222,8 @@ const app::GameInfo app::kGame = {
                  "1 by default: replays and demos blur out of focus things as a camera lens would; 0 the console's soft copy blended by depth; macOS (Metal) only; at once."},
                 {"dof_strength", nullptr, &pgr2::dof_strength, "Replay blur strength (%)",
                  "100 by default, 25 to 300: how wide the camera blur gets; at once."},
+                {"motion_blur", nullptr, &pgr2::motion_blur, "Replay motion blur (%)",
+                 "100 by default, a film camera's: in replays and demos, moving things smear along their motion; 0 off, up to 200; macOS (Metal) only; at once."},
                 {"car_cube_every", nullptr, &pgr2::car_cube_every, "Each car's reflection redrawn one frame in",
                  "1 (every frame) by default, up to 8: a higher number costs less frame rate, the cars' reflections update less often; at once."},
                 {"raster_w_world", nullptr, &pgr2::raster_w_world, "Depth from vertices (0-2)",

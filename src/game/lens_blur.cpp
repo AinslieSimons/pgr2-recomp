@@ -10,6 +10,9 @@
 // Here its two draws are marked by gpu::State::pass_tag with the range's number; on the render thread the shrink is left
 // out and the blend becomes the renderer's lens blur (gpu::DrawAdjust::lens).
 //
+// Motion blur (motion_blur, src/game/motion.cpp) is made at the same place, before the HUD: after the lens blur, or with
+// depth_of_field 0 after the console's blend.
+//
 // PGR2_DOF=0|1, PGR2_DOF_STRENGTH=percent (the widest blur, 100: 1.2% of the picture's height in radius),
 // PGR2_DOF_DEBUG=1: blur sizes shown (green sharp, red behind, blue in front). PGR2_DOF_LOG=1: the ranges, now and then.
 #include <algorithm>
@@ -26,7 +29,7 @@
 #include "kernel/kernel.h"
 
 namespace pgr2 {
-extern uint32_t depth_of_field, dof_strength;  // src/common/game_info.cpp
+extern uint32_t depth_of_field, dof_strength, motion_blur;  // src/common/game_info.cpp
 uint32_t MotionDebugMode();                    // src/game/motion.cpp
 void MotionSample(gpu::MotionSet& out);
 }
@@ -39,9 +42,11 @@ constexpr uint32_t kRanges = 31;  // more than the render thread is ever behind
 
 struct Range {
     float near = 0, far = 1, radius = 0;
+    float shutter = 0;  // motion blur: the share of each frame's motion smeared
+    bool lens = false;  // the lens blur in place of the console's (depth_of_field)
 };
 Range g_ranges[kRanges];  // written before the tag that names them reaches a draw
-gpu::MotionSet g_motion[kRanges];  // and each one's frame's motion (only while it is shown, src/game/motion.cpp)
+gpu::MotionSet g_motion[kRanges];  // and each one's frame's motion, while it is blurred or shown (src/game/motion.cpp)
 uint32_t g_next = 0;
 
 float Arg(uint32_t addr) {
@@ -59,7 +64,8 @@ uint32_t Env(const char* name, uint32_t otherwise) {
 // stdcall in ecx 0x35B3F0: [4] near, [8] far, [12] which blend
 X86_EXTERN_FUNC(__imp__sub_0008C160);
 X86_FUNC(sub_0008C160) {
-    if ((!pgr2::depth_of_field && !pgr2::MotionDebugMode()) || !gpu::g_lens_blur_ready.load(std::memory_order_relaxed) ||
+    const uint32_t debug_motion = pgr2::MotionDebugMode();
+    if ((!pgr2::depth_of_field && !pgr2::motion_blur && !debug_motion) || !gpu::g_lens_blur_ready.load(std::memory_order_relaxed) ||
         kernel::R32(ctx.esp) != kCameraBlurReturn) {
         __imp__sub_0008C160(ctx, base);
         return;
@@ -73,9 +79,12 @@ X86_FUNC(sub_0008C160) {
     static const bool log = std::getenv("PGR2_DOF_LOG") != nullptr;
     static uint32_t calls = 0;
     if (log && calls++ % 120 == 0) LOGR("pgr2: lens blur: sharp %.5f to %.5f of the far plane (%g %g, %d)", r.near, r.far, a, b, int(two_sided));
+    r.lens = pgr2::depth_of_field || debug_motion;
+    // 100: a film camera's shutter, open half of each frame
+    r.shutter = 0.5f * float(std::min<uint32_t>(pgr2::motion_blur, 200)) / 100.0f;
     const uint32_t n = g_next++ % kRanges;
     g_ranges[n] = r;
-    if (pgr2::MotionDebugMode()) pgr2::MotionSample(g_motion[n]);
+    if (r.shutter > 0 || debug_motion) pgr2::MotionSample(g_motion[n]);
     const uint32_t was = gpu::g_pass_tag;
     gpu::g_pass_tag = (was & ~kTagMask) | (n + 1) << kTagShift;
     __imp__sub_0008C160(ctx, base);
@@ -91,14 +100,16 @@ void LensDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     constexpr uint32_t kDepthAsColour = 0x3F;
     static const uint32_t debug = Env("PGR2_DOF_DEBUG", 0);
     gpu::TextureDesc t;
+    const Range& r = g_ranges[tag - 1];
     if (!s.textures[0] || !gpu::Describe(s.textures[0], t) || t.format != kDepthAsColour) {
-        adjust.skip = true;
+        adjust.skip = r.lens;
         return;
     }
-    const Range& r = g_ranges[tag - 1];
-    adjust.lens = true;
+    adjust.lens = r.lens;
     adjust.lens_near = r.near, adjust.lens_far = r.far, adjust.lens_radius = r.radius;
     adjust.lens_debug = debug;
-    if (const uint32_t motion = MotionDebugMode()) adjust.motion = &g_motion[tag - 1], adjust.motion_debug = motion;
+    const uint32_t motion = MotionDebugMode();
+    if (r.shutter > 0 || motion) adjust.motion = &g_motion[tag - 1], adjust.motion_debug = motion;
+    if (!motion) adjust.motion_shutter = r.shutter;
 }
 }  // namespace pgr2

@@ -1,8 +1,8 @@
 // Per pixel motion for motion blur: for each frame of a replay camera, how to carry a pixel's place in this frame's view
-// into the last frame's, for what stands still and for each car (gpu::MotionSet). Stage 1: only shown, by
-// PGR2_MOTION_DEBUG (1 the motion as colours, 2 the cars' boxes, 3 and 4 how well the last frame carried over matches);
-// no blur yet. macOS (Metal) only. Sampled at the camera's depth of field draw (src/game/lens_blur.cpp), so the views
-// without one show nothing.
+// into the last frame's, for what stands still and for each car (gpu::MotionSet). The Metal backend blurs along it
+// (setting motion_blur, percent of a film camera's half open shutter; PGR2_MOTION_BLUR) or shows it (PGR2_MOTION_DEBUG: 1
+// the motion as colours, 2 the cars' boxes, 3 and 4 how well the last frame carried over matches). macOS (Metal) only.
+// Sampled at the camera's depth of field draw (src/game/lens_blur.cpp), so the views without one have no blur.
 //
 // The view is the camera's +0xF0 and the projection its +0x130 (row vectors, as sent to D3D by 0x187BD0), the depth
 // buffer's 0..1 the view depth over the far plane (+0x18). A car's matrix is its rows at +0x14 (x, y, z, place, in the
