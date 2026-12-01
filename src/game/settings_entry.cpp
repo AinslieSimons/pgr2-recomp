@@ -44,6 +44,7 @@ extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
     engine_distortion_smooth, street_reverb, full_engine_sound;
 extern uint32_t smoke_duration, smoke_density, doppler;
+extern uint32_t depth_of_field, dof_strength;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
 namespace {
@@ -391,6 +392,12 @@ const std::vector<Row> kDisplay = {
     {u"Pause in Background", u"The game stops while another window is in front.", OnOff,
      [] { return uint32_t(app::Get().pause_unfocused); },
      [](uint32_t i) { app::Get().pause_unfocused = i != 0; }},
+#ifdef __APPLE__
+    {u"Replay Blur", u"Replays and demos: Camera blurs as a lens would. Console is the original soft blur.",
+     [] { return Choices{u"Console", u"Camera Soft", u"Camera", u"Camera Strong"}; },
+     [] { return !depth_of_field ? 0u : dof_strength < 80 ? 1u : dof_strength <= 130 ? 2u : 3u; },
+     [](uint32_t i) { depth_of_field = i != 0; if (i) dof_strength = i == 1 ? 60 : i == 2 ? 100 : 160; }},
+#endif
 };
 
 const std::vector<Row> kGame = {

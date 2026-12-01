@@ -20,6 +20,7 @@
 namespace pgr2 {
 extern bool dlc, cpu_car_shadows;  // src/common/game_info.cpp
 extern uint32_t raster_w_world;    // src/common/game_info.cpp
+void LensDraw(const gpu::State& s, gpu::DrawAdjust& adjust);  // src/game/lens_blur.cpp
 extern const uint32_t kPassTagCube, kPassTagCarCube;  // src/game/car_reflections.cpp: gpu::State::pass_tag bits
 extern std::atomic<uint32_t> g_shadow_mark;  // src/game/car_shadows.cpp
 extern bool g_extra_cube;                    // src/game/car_reflections.cpp
@@ -214,6 +215,8 @@ void RasterW(const gpu::State& s, gpu::DrawAdjust& adjust) {
 void Filter(const gpu::State& s, gpu::DrawAdjust& adjust) {
     LabelPass(s);
     g_one_shadow.Filter(s);
+    pgr2::LensDraw(s, adjust);
+    if (adjust.skip || adjust.lens) return;
     pgr2::WaterDraw(s, adjust);
     if (adjust.skip) return;
     RasterW(s, adjust);

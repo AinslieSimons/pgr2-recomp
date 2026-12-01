@@ -116,6 +116,13 @@ Overlapping shadows take one darkening: `src/game/draw_filter.cpp` gives each sh
 
 `src/game/planar_water.cpp`, the `planar_water` setting (on by default, F1 > Game): the scene is drawn a second time, mirrored, where water reaches the renderer. FINDINGS.md, "Water reflections", has the method and costs.
 
+## Replay blur as a camera lens
+
+`src/game/lens_blur.cpp` and the Metal backend's `LensBlur` (`gpu::DrawAdjust::lens`). Replays and demos blur what is
+out of focus as a camera lens would, in place of the console's soft copy blended by depth: setting `depth_of_field`
+(1 by default, 0 the console's), `dof_strength` (percent); Recomp > Display, "Replay Blur". `PGR2_DOF`,
+`PGR2_DOF_STRENGTH`; `PGR2_DOF_DEBUG=1` shows the blur sizes, `PGR2_DOF_LOG=1` logs the sharp range.
+
 ## Baked ambient occlusion
 
 `gpu/baked_ao.{h,mm}` and `src/game/baked_ao.cpp`, the `baked_ao` setting (percent of the occlusion as baked, 60 by default,
