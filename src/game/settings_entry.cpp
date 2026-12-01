@@ -42,7 +42,7 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
-    engine_distortion_smooth, street_reverb;
+    engine_distortion_smooth, street_reverb, full_engine_sound;
 extern uint32_t smoke_duration, smoke_density, doppler;
 extern uint32_t depth_of_field, dof_strength, motion_blur;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
@@ -389,6 +389,9 @@ const std::vector<Row> kDisplay = {
      [] { return Choices{u"Shown", u"Hidden"}; },
      [] { return uint32_t(hide_hud); },
      [](uint32_t i) { hide_hud = i != 0; }},
+    {u"Pause in Background", u"The game stops while another window is in front.", OnOff,
+     [] { return uint32_t(app::Get().pause_unfocused); },
+     [](uint32_t i) { app::Get().pause_unfocused = i != 0; }},
 #ifdef __APPLE__
     {u"Replay Blur", u"Replays and demos: Camera blurs as a lens would. Console is the original soft blur.",
      [] { return Choices{u"Console", u"Camera Soft", u"Camera", u"Camera Strong"}; },
@@ -425,6 +428,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Off", u"Console", u"Smooth"}; },
      [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
      [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
+    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
+     [] { return Choices{u"Console", u"Full"}; },
+     [] { return uint32_t(full_engine_sound); },
+     [](uint32_t i) { full_engine_sound = i != 0; }},
     {u"Reverb", u"Street: echoes and a tail shaped by the street, its buildings and any tunnel. Console: the game's one.",
      [] { return Choices{u"Console", u"Street"}; },
      [] { return uint32_t(street_reverb); },
@@ -439,9 +446,6 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"English", u"Japanese", u"Deutsch", u"Français", u"Español", u"Italiano", u"Korean", u"Chinese"}; },
      [] { return std::clamp<uint32_t>(app::Get().language, 1, 8) - 1; },
      [](uint32_t i) { app::Get().language = i + 1; }},
-    {u"Pause in Background", u"The game stops while another window is in front.", OnOff,
-     [] { return uint32_t(app::Get().pause_unfocused); },
-     [](uint32_t i) { app::Get().pause_unfocused = i != 0; }},
 };
 
 const std::vector<Row> kControls = {

@@ -2,7 +2,7 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
-## 2026-11-30 - motion blur stage 2: the blur (branch motion-blur, main repo and sdk; not in main)
+## 2026-11-30 - motion blur stage 2: the blur (branch motion-blur, main repo and sdk; merged into main 2026-11-30)
 - sdk `MetalBackend::MotionBlur`, after the lens blur (or, with `depth_of_field` 0, after the console's blend), before
   the HUD: each pixel's blur from stage 1's motion (RGBA16F: x, y, view depth, length), the longest in each tile and its
   eight neighbours (tiles of 3% of the picture's height, also the longest blur each way), then McGuire et al's
@@ -24,9 +24,14 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   a replay of the user's, pause, the menu row on screen, Subtle and Strong, cost at other sizes, Windows, smoke.sh.
   As in stage 1, no blur in views without the depth of field; wheels, smoke, glass, reflections and shadows under cars
   take the motion of whatever their pixel's depth says (a car's shadow smears with the road).
-- Next: the user's look at it in motion; cheaper passes; stage 3, the other replay views.
+- The user watched a demo with it on (2560x1600, 60 fps cap) and asked for the merge, optimising later. That launch
+  first crashed once in the street reverb thread (`street_reverb` on: guest memory read at 0x458964 during startup);
+  a second launch with it off ran. Not fixed here.
+- Merged with main (Engine Samples): built, one muted demo run to pad read 3500 with the blur on. `scripts/smoke.sh`
+  (the Linux harness) not run on the Mac.
+- Next: cheaper passes; stage 3, the other replay views.
 
-## 2026-11-30 - motion blur stage 1: each pixel's motion, shown (branch motion-blur, main repo and sdk; no blur yet; not in main)
+## 2026-11-30 - motion blur stage 1: each pixel's motion, shown (branch motion-blur, main repo and sdk; no blur yet; merged into main 2026-11-30)
 - `src/game/motion.cpp`: at the camera's depth of field draw, the camera's view (+0xF0) and projection (+0x130, kept
   for the last frame too: the TV cameras zoom while standing still) and each car's rows (+0x14) give a view to view
   matrix for what stands still and one for each car (sdk `gpu::MotionSet`). A pixel is a car's where, taken from its
@@ -44,6 +49,68 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   night, a replay of the user's, cars close together or touching, walls or posts inside a box, wheel spin, smoke,
   glass, reflections, shadows under cars, 60 fps, cost. depth_of_field 0 still samples when a debug view is on.
 - Next: stage 2, the blur (velocity, tile maximum, a depth aware gather; a shutter setting), after the depth of field.
+
+## 2026-11-30 - Engine Samples merged into main (not pushed)
+- The user asked. Main (camera blur, engine cut-out watch; sdk 076344a) merged into the branch, both Display page rows
+  kept; the in-car recording muted on the merged build ran to its end, every car's full bank loaded, no failed read,
+  crash or fatal line. Main fast-forwarded and its Mac build made. The demos were not rerun after the merge.
+  scripts/smoke.sh cannot run on macOS.
+
+## 2026-11-30 - audio: uncompressed engines for every car (Engine Samples; built, not heard)
+- Asked: before merging, uncompressed by default for all cars, with more memory if needed. Engine Samples: Full (the
+  default) now covers every car in races, split screen, replays and demos; replaces the player-only rule below.
+- `src/game/sound_banks.cpp`, in the race's car loop: a plain definition becomes `_PCM`. An `_AI` definition is kept
+  and its bank name changed to the full bank's (0x1309C0, before the search by name, so cars share one copy) where the
+  two banks hold the same loops in the same slots: 81 of the disc's 104 cars, 78 banks. The other 23 take `_PCM`, made
+  for the full bank: 966Turbo BentleyGT Boxster Caterham7 Civic default E_Type F250 F550 F575 Feroce FocusRS GolfR32
+  GT1 GT3 Integra KZ1 RS6 S2000 S7R Vanquish XLR Z4 (loops reordered or replaced in some; others only a weak match,
+  8-18 dB). DLC cars also take `_PCM`.
+- The match: every pair decoded and compared in memory, the stretch to whole ADPCM blocks undone; "same" is equal wave
+  counts, every loop 20 dB or better and lengths within 64 samples.
+- The disc has no uncompressed RX7: RX7.xwb is itself 10 ADPCM loops. Mini, CC_VBS, GT40_2002, Mustang, SL55,
+  SVT_Lightning and XKR have one ADPCM loop each in the full bank.
+- Memory: about 1.1 MB more for each car model; no allowance changed. The banks go on the title's heap (virtual
+  memory), which the runtime does not hold to 64 MB. MmQueryStatistics' count read 29 MB free at boot and 0 KB at race
+  load already before any car's bank, so the title sees the same 0 (the log now gives the count with each bank).
+- Evidence (Mac, muted): the in-car recording (6 cars) and the five demos, each to its end, no crash, fatal line,
+  failed bank read or mixer warning. Every engine bank loaded was the full one (RX7 aside); the demos had both rules
+  (S2000 and Integra took _PCM, Supra_AI kept). The drive's racing minute: -14.6 dBFS RMS, as with Console.
+- Not checked: heard by anyone; the 23 cars' sound as computer cars (the _PCM definition is the one the console uses
+  for them only in small replays); DLC cars; split screen; an 8 car field; a long session's memory; the menu rows on
+  screen; Console after this change; Windows. scripts/smoke.sh cannot run on macOS.
+- Next: the user compares Console and Full by ear.
+
+## 2026-11-30 - audio: the player's full engine bank in big races (Engine Samples; built, not heard)
+- Recomp > Game > Engine Samples: Console / Full (setting full_engine_sound, `PGR2_FULL_ENGINE`; default Full; from
+  the next race). Full: in single player (0x383814 = 1) the car loop's definition for the player is `_PCM` whatever the
+  field, the game's own choice below 5 cars. `src/game/sound_banks.cpp` (was sound_bank_log.cpp) appends it to the
+  object's copy of the name, for the car loop's call alone (return 0x12BB64). Split screen, replays, demos and the
+  other cars unchanged. Pause in Background moved to the Display page (the Game page holds 10 rows).
+- Evidence (Mac, the in-car recording muted, 6 cars, once each way, both to its end, no crash or fatal line): on, F246_PCM
+  and F246.xwb (10 PCM, 1479322 bytes of wave data, no failed read); off, F246 and F246_AI.xwb (10 ADPCM, 416052).
+  So 1.06 MB more. The recorded mix's racing minute: -14.6 dBFS RMS both ways, 5 s windows within 1 dB (radio and all
+  sounds, so it only shows nothing went missing).
+- How much differs (decoded in memory, F246, F355, Enzo, 30 loops): the ADPCM loops are the same recordings, stretched
+  by up to 32 samples to fill whole 64 sample blocks; with the stretch undone, the difference is 27 to 50 dB under the
+  loop. So expect a small difference by ear, perhaps none through the distortion.
+- Not checked: heard by anyone; the menu rows on screen; a race of 4 cars or fewer; DLC cars; split screen; a replay;
+  Windows. scripts/smoke.sh cannot run on macOS.
+- Next: the user compares Engine Samples Console and Full by ear.
+
+## 2026-11-30 - audio: which engine banks a race loads, logged (branch claude/engine-sound-study-adf84e)
+- Asked after a study of replacing the engine sounds. `src/game/sound_bank_log.cpp`, logging only, always on: each sound
+  definition (0x11D670) with its car slot, the slot's type and the two counts 0x12BA27 chooses by, and each wave bank
+  read from disc with its PCM and ADPCM wave counts (0x130740). A bank still loaded is not logged again.
+- Mac, muted, input recordings. A driven race (6 cars, 0x383814 = 1): **the player's F246 loaded the plain definition
+  and F246_AI.xwb, all ADPCM**, as the other five did. So in a full race every engine is compressed. Demo replays
+  (0x383814 = 0): 6 cars all _AI banks; Chicago (1 car) plain, ADPCM; Florence (2 cars) the player's slot plain, ADPCM,
+  the other car Mini_PCM with Mini.xwb (9 PCM, 1 ADPCM). All match 0x12BA27 as read. 0x2973A0 matched the number of
+  car definitions each time (6, 2, 1).
+- The demos run stopped in the fourth replay (the log: "the window closed", exit 0; not by the script, cause not
+  known), so Barcelona was not logged. The in-car recording ran to its end; no crash or fatal line in either log.
+  scripts/smoke.sh cannot run on macOS. Windows not built.
+- Not seen yet: a driven race of 4 cars or fewer (by the code the player gets _PCM and the full bank).
+- Next: if wanted, give the player's car the full bank in bigger fields too (about 1.1 MB more for one car).
 
 ## 2026-11-30 - replay blur as a camera lens (branch camera-dof, main repo and sdk; Metal; merged into main 2026-11-30)
 - The console's replay blur (0x17FF36 -> 0x8C160): the frame shrunk to 320x240 without looking at depth (0x8B7E0),

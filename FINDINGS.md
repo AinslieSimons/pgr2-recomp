@@ -574,6 +574,16 @@ The disc has no particle or effect data (no file or string names smoke or partic
 
 ## Sound
 
+- **[PGR2]** Which engine samples a car gets (code at 0x12BA27; logged 2026-11-30, `src/game/sound_bank_log.cpp`). A car
+  has two banks in `data\audio`, `<Car>.xwb` (mono 44.1 kHz, almost all PCM16) and `<Car>_AI.xwb` (almost all Xbox ADPCM),
+  and three definitions: `<Car>_PCM.dat` names the first; `<Car>.dat` and the smaller `<Car>_AI.dat` name the second.
+  With N the dword at 0x2973A0 (it matched the cars loaded) and L the dword at 0x383814 (1 driving, 0 in demo replays;
+  the local players, by this use), by the slot's type (0x39B31C + slot x 0x2498):
+  type 0: `_PCM` if L = 1 and N <= 4, or L > 1 and N <= 2, else plain. Others: `_PCM` if L = 0 and N <= 2, else `_AI` for
+  types 1, 2 and 4. **So in a 6 car race the player's own engine plays from the ADPCM bank** (Engine Samples: Full, the default, gives
+  every car the PCM samples). For 81 of 104 cars the ADPCM bank's loops are the PCM ones in the same slots, stretched to
+  whole 64 sample blocks (with that undone, 20 dB or more under the loop; F246, F355, Enzo 27-50 dB); the other 23
+  reorder or replace loops or match only weakly. RX7.xwb is itself all ADPCM. List: `src/game/sound_banks.cpp`.
 - **[PGR2]** The music volume is the float 0x367528 (0 to 1; Instant Action from the title runs at the default 0.7,
   a player's game at their setting). The menus' music carries it in its mix bin levels (-577 mB full, -1179 half);
   in races the radio goes to effect send 14 alone at 0 mB, its samples at full scale, and the DSP image applies the
