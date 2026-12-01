@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - tools: sandbox, silent "Mod loops" fixed
+- Reported: mod loops don't work with Run through the gears. The user's open page had Mod loops selected and the run
+  going with no mod loaded (a reload had cleared it), and nothing said so. With the bank loaded the run worked with
+  real clicks (gears 1-6, sound throughout, no errors).
+- Now Mod loops loads the listed bank itself, with a status line by the buttons. Also fixed: several asks for sound
+  at once (a held Space) could make several audio engines. Muted checks only; not heard.
+
 ## 2026-11-30 - tools: sandbox plays a car mod's FMOD bank with its own mix (not heard)
 - Asked: try a downloaded Assetto Corsa F355 pack. Its bank is unencrypted FSB5 PCM16 (89 sounds). The engine
   layers are named F458, so probably not 355 recordings. Its ui description says "Decrypted by ACTK" (apparently

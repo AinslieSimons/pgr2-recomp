@@ -23,8 +23,15 @@ const state = {
 };
 let audio = null;
 
-async function startAudio() {
-  if (audio) return audio.context.resume();
+let starting = null;
+// Several controls can ask for sound at once (a held key repeats): only ever make one audio engine.
+function startAudio() {
+  if (starting) { audio?.context.resume(); return starting; }
+  starting = createAudio().catch((error) => { starting = null; audio?.context.close(); audio = null; throw error; });
+  return starting;
+}
+
+async function createAudio() {
   const context = new AudioContext();
   await context.audioWorklet.addModule("worklet.js");
   const node = (gain = 1) => new GainNode(context, { gain });
@@ -278,12 +285,32 @@ function stopBank() {
   $("bankControls").hidden = true;
 }
 
+// Picking "Mod loops" with nothing loaded would be silent: load the listed bank, or say what to do.
+let bankLoading = null;
+async function ensureMod() {
+  if (state.bank || state.mod.length) return;
+  if (!$("bankPick").options.length) {
+    $("sourceNote").textContent = "No mod is loaded, so this is silent. Choose files under Car mods below.";
+    return;
+  }
+  await requestBank().catch((e) => { $("sourceNote").textContent = `Could not load the mod: ${e.message}`; });
+}
+
+function requestBank() {
+  bankLoading ??= loadBank().finally(() => { bankLoading = null; });
+  return bankLoading;
+}
+
 async function loadBank() {
   await startAudio();
   const number = +$("bankPick").value;
   $("modText").textContent = "Reading the bank…";
+  $("sourceNote").textContent = "Loading the mod…";
   const response = await fetch(`api/mod?bank=${number}`);
-  if (!response.ok) { $("modText").textContent = `Could not read that bank. ${await response.text()}`; return; }
+  if (!response.ok) {
+    $("modText").textContent = $("sourceNote").textContent = `Could not read that bank. ${await response.text()}`;
+    return;
+  }
   const mix = await response.json(), sounds = new Map();
   await Promise.all(Object.keys(mix.sounds).map(async (key) => {
     const wave = await fetch(`api/modwave?bank=${number}&wave=${key}`);
@@ -296,7 +323,8 @@ async function loadBank() {
   state.bank = { name: mix.name, views: mix.views, sounds, voices: new Map(), muted: new Set() };
   if (!mix.views[$("modView").value]) $("modView").value = mix.views.ext ? "ext" : "int";
   $("bankControls").hidden = false;
-  drawLayers(); matchMod(); setSource("mod");
+  drawLayers(); matchMod();
+  $("sourceNote").textContent = `Mod loaded: ${mix.name}`;
 }
 
 const bankTracks = () => state.bank.views[$("modView").value] ?? state.bank.views.ext ?? state.bank.views.int;
@@ -638,7 +666,10 @@ $("copy").onclick = async () => {
   catch { $("copied").textContent = text; }
 };
 $("start").onclick = () => startAudio().catch((e) => alert(`Sound could not start: ${e.message}`));
-document.querySelectorAll("[data-source]").forEach((b) => (b.onclick = () => setSource(b.dataset.source)));
+document.querySelectorAll("[data-source]").forEach((b) => (b.onclick = () => {
+  setSource(b.dataset.source);
+  if (b.dataset.source === "mod") ensureMod(); else $("sourceNote").textContent = "";
+}));
 const manual = () => { state.auto = state.sweep = null; state.gear = 0; state.speed = 0; marks(); };
 const marks = () => {
   $("auto").classList.toggle("on", state.auto !== null); $("sweep").classList.toggle("on", state.sweep !== null);
@@ -663,6 +694,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyA" && !e.repeat) {
     const order = state.mod.length || state.bank ? ["game", "mod", "synth"] : ["game", "synth"];
     setSource(order[(order.indexOf(state.source) + 1) % order.length]);
+    $("sourceNote").textContent = "";
   }
 });
 addEventListener("keyup", (e) => { state.keys.delete(e.code); if (e.code === "Space") e.preventDefault(); });
@@ -671,9 +703,11 @@ addEventListener("blur", () => state.keys.clear());
 $("modFolder").onchange = $("modFiles").onchange = (e) => { if (e.target.files.length) loadMod(e.target.files); };
 $("modView").onchange = () => { if (state.bank) { drawLayers(); matchMod(); } else changedMod(); };
 $("angle").oninput = (e) => { showSlider(e.target); matchMod(); };
-$("bankLoad").onclick = () => loadBank().catch((e) => { $("modText").textContent = `Could not load the bank: ${e.message}`; });
+$("bankLoad").onclick = () => requestBank().then(() => state.bank && setSource("mod"))
+  .catch((e) => { $("modText").textContent = $("sourceNote").textContent = `Could not load the bank: ${e.message}`; });
 $("modMatch").onchange = () => matchMod();
 $("modClear").onclick = () => {
+  $("sourceNote").textContent = "";
   stopBank(); stopMod(); drawMod(); $("modFolder").value = $("modFiles").value = "";
   if (state.source === "mod") setSource("game");
 };

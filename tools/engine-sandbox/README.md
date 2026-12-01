@@ -49,7 +49,8 @@ redline, so it may not match the game loops' pitch; move **Pitch (semitones)** t
 **A car mod's bank** (`fmodbank.py`) plays an Assetto Corsa style FMOD bank with its own engine mix. List the
 `.bank` paths, one per line, in `.local/engine-sandbox/mods.txt` (git-ignored), or start the server with
 `--mod <path>`; keep `GUIDs.txt` beside the bank. Then choose it under **Car mods** and press **Load bank with
-its own mix**. Read from `engine_ext` / `engine_int`: the loops on the `rpms` parameter, their rev ranges,
+its own mix**, or just press **Mod loops**, which loads the picked bank. It has to be loaded again after the page
+is reloaded. Read from `engine_ext` / `engine_int`: the loops on the `rpms` parameter, their rev ranges,
 autopitch revs and fades, and each track's volume by revs, throttle and listening angle; each layer can be
 switched off. Only plain 16-bit PCM banks are read, in memory; nothing is decrypted or unpacked to disk.
 Assumed, not confirmed against FMOD or the game: the volume curves add in dB with straight lines between
