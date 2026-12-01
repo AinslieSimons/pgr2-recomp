@@ -2,6 +2,86 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - Street reverb no longer crashes the game at start (branch audio-player-engine)
+- With street_reverb = true in the settings file the game died 0.8 s after starting (SIGSEGV in R32(0x458964) on the
+  reverb's thread, two macOS crash reports): the thread's first look, 250 ms in, came before the boot had mapped the
+  image. It now waits for GameInfo::loaded (StreetReverbLoaded). A muted start with Street on ran normally.
+
+## 2026-11-30 - audio: Your Engine, the player's engine level (branch audio-player-engine, sdk engine-level)
+- The user asked for it (the player's engine a little quiet). Recomp > Game > Your Engine: Console / +3 dB (default) /
+  +6 dB / +9 dB (setting player_engine, dB, `PGR2_PLAYER_ENGINE`; at once). Skip Intro moved to the Display page, as
+  the Game page's 10 rows were taken.
+- SDK: app `sender_level(bin)`, a level for every voice sending to a mix bin, applied to its speaker levels, effect
+  sends and reverb send. `PlayerEngineLevel` (src/game/hooks.cpp) raises bin 11, the first car's effect bin, where all
+  of the player's engine layers send; in split screen only the first player's.
+- Evidence, the in-car recording muted at 0 and +6: bin 11 before its effect +6.0 dB, after it +2.1 (the distortion's
+  clip); bins 12-16 within 1 dB; the whole mix +0.9 dB, samples at full scale 49 to 176 in the last 110 s.
+  Not heard; scripts/smoke.sh cannot run on macOS.
+
+## 2026-11-30 - audio: the engine cut-out was a NaN in our Doppler smoothing (fixed; branch audio-doppler-nan)
+- The user's race with the cut-out logging caught it: from 65.7 s to about 82 s every engine voice sat at 188 Hz with
+  curve(+0x6C) normal and every emitter's Doppler factor (+0xC4) NaN (7FC00000); the factors were 0.94-1.08 again after
+  the camera changed. The user heard it as heavy distortion in the tunnel: the full PCM loops at 188 Hz grind rather
+  than go silent as the ADPCM ones did.
+- Cause, `src/game/doppler.cpp`: a closing speed that is not a number (a velocity, most likely the listener's for one
+  frame) went into the per-source smoothing even though Measure marked it not ok; `s.v += (NaN - s.v) * ..` then kept
+  every source NaN until the next camera cut reset it, and clamping a NaN leaves it NaN.
+- Fix: such a reading is left out (logged, at most 20 lines, with both velocities), the smoothing runs only on good
+  readings and restarts if it ever holds a NaN, and the factor handed back is always a positive number (1 otherwise).
+- Player engine level (the user found it a little quiet): the in-car recording, muted, Engine Samples Console against
+  Full, each car's engine bin (11-16) before and after its effect over the last 100 s: equal within 0.4 dB, the whole
+  mix within 1 dB. Full samples did not change the levels; the player's bin is the game's own, about 4 dB over the next
+  car. No cut-out in either run (no NaN reading logged). Not heard; scripts/smoke.sh cannot run on macOS.
+- Next: the user listens; a player engine level setting if still wanted.
+
+## 2026-11-30 - motion blur stage 2: the blur (branch motion-blur, main repo and sdk; merged into main 2026-11-30)
+- sdk `MetalBackend::MotionBlur`, after the lens blur (or, with `depth_of_field` 0, after the console's blend), before
+  the HUD: each pixel's blur from stage 1's motion (RGBA16F: x, y, view depth, length), the longest in each tile and its
+  eight neighbours (tiles of 3% of the picture's height, also the longest blur each way), then McGuire et al's
+  depth aware gather, 8 to 16 taps, half of them along the pixel's own motion, jittered by a still noise pattern. Pixels
+  with nothing moving near are left as they are.
+- Setting `motion_blur` (percent, 100: half of each frame's motion, a 180 degree shutter; 0 off), `PGR2_MOTION_BLUR`,
+  Recomp > Display "Motion Blur" (Off / Subtle 50 / Film 100 / Strong 200). On by default.
+- Seen in the first two demos, 1280x800, 30 fps lock (14 shots, blur off against on): backgrounds, kerbs and barriers
+  smear along their motion; followed cars stay sharp or nearly (a little soft where they move against the camera); no
+  bleed at the car silhouettes in the close crops; the logo and HUD untouched. One shot with the console's depth of
+  field: blurred as well.
+- A car in one shot had hard edged dark patches with the blur on; that moment run twice more each way showed it alike
+  off and on, without them: a difference between runs.
+- Cost, 2560x1600, MSAA 4x, 60 fps cap, first two demos, replay view frames: GPU mean 15.31 and 15.34 ms off, 18.53 and
+  18.45 on with up to 24 taps, 17.89 with up to 16 (one run; kept, no difference seen in a crop). Frames over 18.5 ms:
+  8.1% off, 14.0% on. The tap count is only a small part of it; the rest was not broken down (full size motion pass,
+  tile passes, a copy, another multisampled resolve).
+- Not checked: how it looks in motion (stills only: noise, tile edges, flicker at cuts), the other three demos, night,
+  a replay of the user's, pause, the menu row on screen, Subtle and Strong, cost at other sizes, Windows, smoke.sh.
+  As in stage 1, no blur in views without the depth of field; wheels, smoke, glass, reflections and shadows under cars
+  take the motion of whatever their pixel's depth says (a car's shadow smears with the road).
+- The user watched a demo with it on (2560x1600, 60 fps cap) and asked for the merge, optimising later. That launch
+  first crashed once in the street reverb thread (`street_reverb` on: guest memory read at 0x458964 during startup);
+  a second launch with it off ran. Not fixed here.
+- Merged with main (Engine Samples): built, one muted demo run to pad read 3500 with the blur on. `scripts/smoke.sh`
+  (the Linux harness) not run on the Mac.
+- Next: cheaper passes; stage 3, the other replay views.
+
+## 2026-11-30 - motion blur stage 1: each pixel's motion, shown (branch motion-blur, main repo and sdk; no blur yet; merged into main 2026-11-30)
+- `src/game/motion.cpp`: at the camera's depth of field draw, the camera's view (+0xF0) and projection (+0x130, kept
+  for the last frame too: the TV cameras zoom while standing still) and each car's rows (+0x14) give a view to view
+  matrix for what stands still and one for each car (sdk `gpu::MotionSet`). A pixel is a car's where, taken from its
+  depth into the car's frame, it lies within 1.15 m across, -0.6 to 1.25 up, 2.8 along, but not below 0 and facing up
+  (the road under it; raising the box's floor alone left the road in). Over 8 m or 20 degrees in a frame is a cut:
+  no motion (the 14 logged in a two demo run were all 87 m or more, or a turn well past it).
+- `PGR2_MOTION_DEBUG` (in place of the lens blur): 1 colours (hue the way, strength the length), 2 cars tinted, 3 / 4
+  the last picture carried over against this one. `PGR2_MOTION_BOX="half_x low high half_z road"`, `PGR2_MOTION_LOG=1`.
+- Measured on 14 shots of the first two demos, 30 fps lock, mean luma difference of 255 (clipped at 64; HUD areas left
+  out): standing scenery 3.88 carried over, 8.83 as it was. Car pixels 4.93 carried over, 13.33 by the camera's motion
+  alone (8.04 as it was, in the other run): worse than not moving, since the cameras follow the cars.
+- Seen: cars whole in the 14 shots (mirrors, spoilers, wheels), no road with them; thin slivers under some bumpers
+  count as scenery. Followed cars come out nearly still, the scenery streaming past.
+- Not covered or not checked: views without the depth of field (the sample hangs on its draw), the other three demos,
+  night, a replay of the user's, cars close together or touching, walls or posts inside a box, wheel spin, smoke,
+  glass, reflections, shadows under cars, 60 fps, cost. depth_of_field 0 still samples when a debug view is on.
+- Next: stage 2, the blur (velocity, tile maximum, a depth aware gather; a shutter setting), after the depth of field.
+
 ## 2026-11-30 - tools: sandbox, silent "Mod loops" fixed
 - Reported: mod loops don't work with Run through the gears. The user's open page had Mod loops selected and the run
   going with no mod loaded (a reload had cleared it), and nothing said so. With the bank loaded the run worked with

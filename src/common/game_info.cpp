@@ -19,16 +19,18 @@ extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
 extern bool reflection_every_frame, car_cubes, car_cube_budget;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, raster_w_world;
-extern uint32_t depth_of_field, dof_strength;
+extern uint32_t depth_of_field, dof_strength, motion_blur;
 extern bool water_area_cull;
-extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler;
+extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler, player_engine;
 void InstallBakedAo();  // src/game/baked_ao.cpp
 void InstallStreetReverb();  // src/game/street_reverb.cpp
+void StreetReverbLoaded();   // src/game/street_reverb.cpp
 bool StreetReverbPoll(audio::Street& out);  // src/game/street_reverb.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
 float MusicLevel();                                 // src/game/hooks.cpp
+float PlayerEngineLevel(uint32_t bin);              // src/game/hooks.cpp
 bool DspEffect(uint32_t effect, int32_t* state, uint32_t words, float* samples, uint32_t frames);  // src/game/dsp_effects.cpp
 void FxSend(uint32_t effect, int32_t* state, uint32_t words, uint32_t voice, float* samples, uint32_t frames);
 }
@@ -80,6 +82,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_CUBE_ALL"); e) pgr2::reflection_every_frame = *e == '1';
     if (const char* e = std::getenv("PGR2_DOF"); e) pgr2::depth_of_field = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DOF_STRENGTH"); e) pgr2::dof_strength = uint32_t(std::atoi(e));
+    if (const char* e = std::getenv("PGR2_MOTION_BLUR"); e) pgr2::motion_blur = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBES"); e) pgr2::car_cubes = *e == '1';
     if (const char* e = std::getenv("PGR2_CAR_CUBE_EVERY"); e) pgr2::car_cube_every = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_CAR_CUBE_BUDGET"); e) pgr2::car_cube_budget = *e == '1';
@@ -96,6 +99,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0', pgr2::engine_distortion_smooth = *e == '2';
     if (const char* e = std::getenv("PGR2_FULL_ENGINE"); e) pgr2::full_engine_sound = *e != '0';
+    if (const char* e = std::getenv("PGR2_PLAYER_ENGINE"); e) pgr2::player_engine = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
     pgr2::InstallBakedAo();
@@ -141,12 +145,14 @@ uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of th
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
+uint32_t player_engine = 3;       // the player's engine, dB over the console's level, 0 to 12 (src/game/hooks.cpp PlayerEngineLevel)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
 bool smoke_physics = true;         // smoke stirred by the cars driving through it (src/game/smoke.cpp)
 bool smoke_lighting = true;        // smoke darker where it is made in shade (src/game/smoke.cpp)
 uint32_t depth_of_field = 1;      // the replay blur: 1 as a lens would (src/game/lens_blur.cpp), 0 the console's; Metal
 uint32_t dof_strength = 100;      // the lens blur's widest radius, percent (100: 1.2% of the picture's height)
+uint32_t motion_blur = 100;       // replays' motion blur, percent of a film camera's (0 off; src/game/motion.cpp); Metal
 uint32_t car_cube_every = 1;      // each car's cube is redrawn one frame in this many (1: every frame)
 uint32_t raster_w_world = 1;      // W-buffered draws' depth from their vertices: 0 cars only, 1 also the reflections, 2 also the race view (src/game/draw_filter.cpp)
 bool car_cube_budget = true;      // while frames run over budget the farthest cars' cubes rest first (src/game/car_reflections.cpp)
@@ -223,6 +229,8 @@ const app::GameInfo app::kGame = {
                  "1 by default: replays and demos blur out of focus things as a camera lens would; 0 the console's soft copy blended by depth; macOS (Metal) only; at once."},
                 {"dof_strength", nullptr, &pgr2::dof_strength, "Replay blur strength (%)",
                  "100 by default, 25 to 300: how wide the camera blur gets; at once."},
+                {"motion_blur", nullptr, &pgr2::motion_blur, "Replay motion blur (%)",
+                 "100 by default, a film camera's: in replays and demos, moving things smear along their motion; 0 off, up to 200; macOS (Metal) only; at once."},
                 {"car_cube_every", nullptr, &pgr2::car_cube_every, "Each car's reflection redrawn one frame in",
                  "1 (every frame) by default, up to 8: a higher number costs less frame rate, the cars' reflections update less often; at once."},
                 {"raster_w_world", nullptr, &pgr2::raster_w_world, "Depth from vertices (0-2)",
@@ -247,6 +255,8 @@ const app::GameInfo app::kGame = {
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
                 {"full_engine_sound", &pgr2::full_engine_sound, nullptr, "Full engine sound",
                  "On by default: every car's engine from its uncompressed sounds (the console only yours, in races of up to 4 cars; about 1.1 MB more memory a car); off as the console; from the next race."},
+                {"player_engine", nullptr, &pgr2::player_engine, "Your engine (+dB)",
+                 "3 by default, 0 the console's level: your car's engine louder against the other cars and the rest of the mix, up to 12 dB; at once."},
                 {"street_reverb", &pgr2::street_reverb, nullptr, "Street reverb",
                  "Off by default (the game's one reverb): on, echoes and a tail shaped by the street around the camera, its width, its buildings' height and any ceiling; at once."},
                 {"engine_distortion_smooth", &pgr2::engine_distortion_smooth, nullptr, "Smooth engine distortion",
@@ -268,7 +278,7 @@ const app::GameInfo app::kGame = {
     .load = LoadOld,                      // reads more from the settings file's toml::table
     .save = nullptr,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot
-    .loaded = nullptr,                    // image in memory, before its entry point runs
+    .loaded = pgr2::StreetReverbLoaded,   // image in memory, before its entry point runs: the street reverb may read it
     .window = nullptr,                    // the game window is up
     .message = nullptr,                   // window messages first; true takes one
     .ui = nullptr,                        // ImGui drawing each frame
@@ -292,4 +302,5 @@ const app::GameInfo app::kGame = {
     .fills_narrow_screens = true,  // a 16:10 screen: the 4:3 mode, its 3D views widened (src/game/hooks.cpp ApplyAspect)
     .menu = pgr2::Menu,  // the Recomp page's sections, shown by the settings window too (src/game/settings_entry.cpp)
     .fill_follows_live = true,  // its views are reshaped when that changes in play (hooks.cpp Reshape)
+    .sender_level = pgr2::PlayerEngineLevel,  // Your Engine: the player's engine louder
 };

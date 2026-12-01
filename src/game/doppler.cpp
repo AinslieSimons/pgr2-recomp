@@ -93,10 +93,20 @@ Geometry Measure(uint32_t listener, Vec pos, Vec vel, float k) {
     g.dist = std::sqrt(dx * dx + dy * dy + dz * dz);
     const float speed = F(m + kSpeedOfSound);
     if (!(g.dist > 0.5f) || !(k > 1e-6f) || !(speed > 0) || !std::isfinite(g.dist)) return g;
-    g.v_r = (dx * (lv.x - vel.x) + dy * (lv.y - vel.y) + dz * (lv.z - vel.z)) / g.dist;
+    const float v_r = (dx * (lv.x - vel.x) + dy * (lv.y - vel.y) + dz * (lv.z - vel.z)) / g.dist;
+    if (!std::isfinite(v_r)) {
+        // a velocity that is not a number (seen for every car at once, 2026-11-30): left out, so it cannot reach the
+        // smoothing, where it stayed until the next camera cut and the game set every engine to 188 Hz
+        static std::atomic<int> told{0};
+        if (told.fetch_add(1) < 20)
+            LOGR("pgr2: doppler: a closing speed that is not a number left out: listener velocity %g %g %g, source "
+                 "velocity %g %g %g", lv.x, lv.y, lv.z, vel.x, vel.y, vel.z);
+        return g;
+    }
+    g.v_r = v_r;
     g.speed = speed;
     g.c = speed / k;
-    g.ok = std::isfinite(g.v_r);
+    g.ok = true;
     return g;
 }
 // the game's own factor (0x11DAC0's and 0x12F020's formula), at closing speed -v
@@ -106,6 +116,8 @@ float Console(const Geometry& g, float v) {
     return g.c / (g.c + s * std::sqrt(std::fabs(v)));
 }
 float Console(const Geometry& g) { return Console(g, g.v_r); }
+// the factor the game multiplies into the engine's frequency: never anything but a positive number (a NaN there is 188 Hz)
+float Finite(float f) { return std::isfinite(f) && f > 0 ? f : 1.0f; }
 
 // v_r smoothed per source over kTau, so the camera's shake and its one-frame velocity do not wobble the pitch. A camera
 // cut (the listener moving faster than kCutSpeed between two looks) freezes every source for kHold, then each starts
@@ -147,7 +159,7 @@ float Smoothed(uint32_t key, float v_r, int64_t now) {
     auto [it, fresh] = g_smooth.try_emplace(key);
     Smooth& s = it->second;
     if (now < g_hold_until) return s.v;  // across a cut: as it was
-    if (fresh || s.cut != g_cuts || now - s.t > kForgetUs) {
+    if (fresh || s.cut != g_cuts || now - s.t > kForgetUs || !std::isfinite(s.v)) {
         s = {v_r, now, g_cuts};
         return v_r;
     }
@@ -209,8 +221,8 @@ X86_FUNC(sub_0011DAC0) {
     const int64_t now = NowUs();
     std::lock_guard lock(g_mutex);
     if (listener) WatchListener(listener, now);
-    const float smooth = Smoothed(src, g.v_r, now);
-    const float ours = pgr2::doppler ? Strong(g, smooth) : game;
+    const float smooth = g.ok ? Smoothed(src, g.v_r, now) : 0.0f;
+    const float ours = pgr2::doppler ? Finite(Strong(g, smooth)) : game;
     if (LogOn()) LogSource(src, "car", int(R32(src + kSourceCar)), g, k, game, ours, smooth, now);
     if (pgr2::doppler) x87_push(ctx, double(ours));
 }
@@ -237,8 +249,8 @@ X86_FUNC(sub_0012F020) {
     if (listener) WatchListener(listener, now);
     // a fixed point keeps the game's own curve and k (1, 3 or 15: what they are is not known), only smoothed and held
     // across camera cuts as the cars are
-    const float smooth = Smoothed(emitter, g.v_r, now);
-    const float ours = pgr2::doppler ? Console(g, smooth) : game;
+    const float smooth = g.ok ? Smoothed(emitter, g.v_r, now) : 0.0f;
+    const float ours = pgr2::doppler ? Finite(Console(g, smooth)) : game;
     if (LogOn()) LogSource(emitter, "point", -1, g, k, game, ours, smooth, now);
     if (pgr2::doppler) x87_push(ctx, double(ours));
 }

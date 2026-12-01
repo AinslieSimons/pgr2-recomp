@@ -216,7 +216,7 @@ void Filter(const gpu::State& s, gpu::DrawAdjust& adjust) {
     LabelPass(s);
     g_one_shadow.Filter(s);
     pgr2::LensDraw(s, adjust);
-    if (adjust.skip || adjust.lens) return;
+    if (adjust.skip || adjust.lens || adjust.motion) return;
     pgr2::WaterDraw(s, adjust);
     if (adjust.skip) return;
     RasterW(s, adjust);
