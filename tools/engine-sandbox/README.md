@@ -16,8 +16,7 @@ Then open <http://127.0.0.1:8765/> and press **Start sound**. Needs Python 3 and
   (read from `<Car>_PCM.dat`). The game also applies engine distortion, filters, 3D position, Doppler and
   reverb, none of which is here. The files hold two sets of loops (A and B). How the game balances them
   (probably with load or exhaust / engine volume) has not been worked out, so you can solo each set.
-  "A to B with throttle" is only a guess. Revs 0..1 is the curves' own scale; that 1.0 equals the redline
-  shown is an assumption.
+  "A to B with throttle" is only a guess. Revs 0..1 is the curves' own scale, rpm / 10,000.
 - **Synth, detailed (default):** `synth2.js`, using no recorded engine sound. For each cylinder, gas pressure
   escapes through the exhaust valve and the piston pushes out the rest; each has its own runner to a two-way
   collector pipe. Firing time and strength vary, more at idle and off the throttle; unburnt-fuel pops go through
@@ -47,8 +46,8 @@ pitch. **Redline** sets where the gear run tops out and colours the synth.
 `synth2.js`, `ir.js` or `tune.js`, change `src/game/engine_synth_core.h` to match, check with `node parity.mjs`, and
 with the server running write the cars' tuning again with `node pretune.mjs`.
 
-Use **A** to switch between them at the same revs. The synth's pitch comes from the engine type and
-redline, so it may not match the game loops' pitch; move **Pitch (semitones)** to line them up.
+Use **A** to switch between them at the same revs. The synth's firing pitch follows the engine type and the real rpm; if the engine type guess is
+wrong, change it, or move **Pitch (semitones)**.
 **Copy settings** gives you a line to keep for a synth sound you like (settings are not saved).
 
 **A car mod's bank** (`fmodbank.py`) plays an Assetto Corsa style FMOD bank with its own engine mix. List the
@@ -68,7 +67,7 @@ values (V8 firing harmonics), and the long layers' crossfades keep a steady leve
 files, for example from a car mod. It reads revs, on / off throttle and
 inside / outside from each file's name where it can; you can type or change them. It blends neighbouring loops by
 revs (equal power), and on and off throttle loops by throttle. This is the sandbox's own blend, not the mod's:
-the mod's curves, effects and one-shot sounds aren't read. Set **Redline** to the mod engine's. **Match overall
+the mod's curves, effects and one-shot sounds aren't read. **Match overall
 loudness** applies one gain to the whole set, from the game loops at full throttle. **Guess** estimates revs from
 the sound and is often wrong: on detailed-synth loops with known revs it was within 4% for 7 of 24 (8 more were
 out by an octave), so nothing is guessed unless you press it. Use **Hear** to check. Not yet tried with a real
