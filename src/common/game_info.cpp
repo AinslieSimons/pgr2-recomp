@@ -32,6 +32,7 @@ void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
 float MusicLevel();                                 // src/game/hooks.cpp
 float PlayerEngineLevel(uint32_t bin);              // src/game/hooks.cpp
 float EngineSynthDryLevel(uint32_t bin);            // src/game/engine_synth.cpp
+void EngineSynthSource(app::FxSource& bin);         // src/game/engine_synth.cpp
 bool DspEffect(uint32_t effect, int32_t* state, uint32_t words, float* samples, uint32_t frames);  // src/game/dsp_effects.cpp
 void FxSend(uint32_t effect, int32_t* state, uint32_t words, uint32_t voice, float* samples, uint32_t frames);
 }
@@ -309,4 +310,5 @@ const app::GameInfo app::kGame = {
     .fill_follows_live = true,  // its views are reshaped when that changes in play (hooks.cpp Reshape)
     .sender_level = pgr2::PlayerEngineLevel,  // Your Engine: the player's engine louder
     .sender_dry_level = pgr2::EngineSynthDryLevel,  // Engine Samples: Synth also takes the loops' direct copy out
+    .fx_source = pgr2::EngineSynthSource,  // and goes into the engine bins before their effect
 };

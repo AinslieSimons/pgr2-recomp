@@ -508,6 +508,22 @@ inline float SoftLimit(float x) {
     return std::copysign(0.6f + 0.38f * std::tanh((a - 0.6f) / 0.38f), x);
 }
 
+// A signal made as it is needed, played faster or slower (Doppler). ReadAt reads `frames` samples from own, step apart,
+// starting `at` (0..1) past own[1], by 4 point interpolation: own holds the four samples kept from the last call followed
+// by ReadAhead new ones; afterwards own[ReadAhead .. ReadAhead + 3] are the four to keep. Returns the new `at`.
+inline uint32_t ReadAhead(double at, double step, uint32_t frames) { return uint32_t(at + step * frames); }
+inline double ReadAt(const float* own, double at, double step, float* out, uint32_t frames) {
+    const double start = at;
+    for (uint32_t i = 0; i < frames; i++) {
+        const double here = start + step * i;
+        const uint32_t base = uint32_t(here);
+        const float t = float(here - base), p0 = own[base], p1 = own[base + 1], p2 = own[base + 2], p3 = own[base + 3];
+        out[i] = p1 + 0.5f * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+    }
+    const double end = start + step * frames;
+    return end - double(uint32_t(end));
+}
+
 // one car's tuning (tune.js): at each anchor revs, the equaliser's gains (dB) and the level (dB)
 struct Tuning {
     int points;

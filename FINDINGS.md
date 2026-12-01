@@ -658,6 +658,9 @@ The disc has no particle or effect data (no file or string names smoke or partic
     word 0 g (a per-car constant 0x2DD2F1 to 0x40C878), words 1-5 biquad 1 (b0 from 0x400000 up with the engine: a peak
     that follows the engine, about +3.5 dB at 800 Hz to +6 dB at 220 Hz), words 6-10 biquad 2, fixed (0x400000
     0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC).
+  - **[PGR2]** Every engine loop voice has its own DLS2 low pass on (SetFilter), and its direct copy beside the bin is
+    large: per unit of its send, about 0.9 to each of left and right and 0.17 to the reverb (medians, in-car replay).
+    A host sound put in an engine bin needs both (sdk `GameInfo::fx_source`, `sender_dry_level`).
   - **[PGR2]** Engine bin 11 + n is car n's (the FX-in slot is the car's index; measured 2026-11-30, 6 cars), and only
     that car's engine bank sends to it (turbo and other car sounds do not). Some of its voices also play dry to the
     speakers. The car's audio object (update 0x11F460: +4 the car; inputs' values at +8 of the pointers at +0x310 RPM,

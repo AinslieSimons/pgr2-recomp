@@ -15,6 +15,36 @@
 
 using namespace pgr2::synth;
 
+// The Doppler read on a steady tone: the pitch must be the factor's, and nothing lost or repeated between blocks
+static int Doppler() {
+    constexpr double kRate = 48000, kTone = 1000;
+    int failed = 0;
+    for (double step : {0.5, 0.9371, 1.0, 1.0613, 2.0}) {
+        float kept[4] = {}, own[2 * 256 + 8], out[256];
+        double at = 0;
+        uint64_t made = 0, played = 0;
+        double worst = 0;
+        for (int block = 0; block < 2000; block++) {
+            const uint32_t frames = block % 3 ? 256u : 37u;
+            const uint32_t n = ReadAhead(at, step, frames);
+            std::copy(kept, kept + 4, own);
+            for (uint32_t i = 0; i < n; i++) own[4 + i] = float(std::sin(2 * kPi * kTone * double(made++) / kRate));
+            at = ReadAt(own, at, step, out, frames);
+            std::copy(own + n, own + n + 4, kept);
+            for (uint32_t i = 0; i < frames; i++, played++) {
+                // own[1] of the first call is sample -3: the output lags the maker by three samples
+                const double want = std::sin(2 * kPi * kTone * (double(played) * step - 3) / kRate);
+                if (played > 16) worst = std::max(worst, std::fabs(out[i] - want));
+            }
+        }
+        const bool ok = worst < 0.01;
+        failed += !ok;
+        std::printf("%s Doppler x%.4f: largest error against the exact tone %.5f over %llu samples\n", ok ? "ok  " : "FAIL", step,
+                    worst, (unsigned long long)played);
+    }
+    return failed ? 1 : 0;
+}
+
 static int Bench() {
     constexpr int kRate = 48000, kBlock = 256, kSeconds = 30;
     for (int cars : {1, 8}) {
@@ -60,6 +90,7 @@ static int Bench() {
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--bench") return Bench();
+    if (argc == 2 && std::string(argv[1]) == "--doppler") return Doppler();
     if (argc != 4) return std::fprintf(stderr, "render <layout file> <seconds> <out.f32> | --bench\n"), 2;
     std::ifstream in(argv[1]);
     Layout l{};

@@ -42,7 +42,8 @@ it has no source code or licence, only the Windows app, and says it is not open 
 Revs are the curves' own scale, **rpm / 10,000** (as the game feeds them), so the synth plays at the car's true
 pitch. **Redline** sets where the gear run tops out and colours the synth.
 
-**In the game:** the same synth is in the game as Engine Samples > Synth (`src/game/engine_synth*`). After changing
+**In the game:** the same synth is in the game as Engine Samples > Synth (`src/game/engine_synth*`), where it
+gets the sample engines' distortion, filters, reverb and Doppler in place of the sandbox's clean playback. After changing
 `synth2.js`, `ir.js` or `tune.js`, change `src/game/engine_synth_core.h` to match, check with `node parity.mjs`, and
 with the server running write the cars' tuning again with `node pretune.mjs`.
 

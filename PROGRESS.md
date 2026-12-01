@@ -2,6 +2,31 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: the synth goes through the sample engines' effects (built; this version not heard)
+- The user played an 8 car race on the first version (their saves and settings copied: Smooth distortion, Your Engine
+  +9 dB, Street reverb): the other cars sounded good, their own a little quiet, the turbo whine a little synthetic;
+  asked that the synth get the samples' distortion, reverb, echo and Doppler. Then: keep the whine, tune it later.
+- That session's recordings: no crash or NaN; synth typically within 0.4 dB of the console's bin level on all 8 cars;
+  no silent gap in the mix; 290 full-scale samples; one mixer lock hold of 14.7 ms (cause not established; the
+  capture was writing on that thread); synth blocks at most 0.34 ms a car. Hitches of 20 and 31 s at loading and many
+  of 0.4-3 s in the race were shader compiles (the copied metal cache was dropped by this build's generators).
+- What the first version missed: each loop's own low pass (on in 4908 of 4909 listed engine voices), the distortion,
+  the loops' direct copy to speakers and reverb (muted, nothing in its place), and Doppler on anything but pitch.
+- Now the synth goes into the engine bin **before** the effect (sdk `GameInfo::fx_source`): loudest loop's low pass
+  and EQ run on it, Console / Smooth / Off distortion as for the loops (Smooth: one more saturated layer, driven as
+  the loudest loop), the direct copy at the senders' levels, and Doppler by playing the whole synth faster or slower.
+  Level matched before the effect. The player's synth +3 dB after the effect. Whine kept; 103 cars tuned again.
+- Fixed before commit: a dropped sample per block in the Doppler read; Smooth's boost counted twice in level; with
+  Smooth, the direct copy taken from the saturated level (a whole run at full scale, -3 dBFS mix).
+- Evidence (Mac, muted): parity.mjs passes, Doppler read within 0.0001 of an exact tone at 0.5 to 2x. In-car replay,
+  last 100 s, synth against loops: bins before the effect within 0.8 dB; after it, Smooth -0.8..+1.4 dB (the player
+  +2.3 with the boost), Console -4.5..-0.6 (player +1.2; the two quietest on bins 15, 16); whole mix within 0.3 dB
+  both ways; full scale samples 28 / 25 (Smooth), 101 / 74 (Console). Switching every 5 s and all five demos
+  (Smooth) to their ends, no crash or NaN, mixer lock held at most 1.2 ms of 5.33 in the demos.
+- Not checked: heard; reverb and Street reverb only by their route (the same FX-in and direct sends), not measured;
+  pause, split screen, Windows, smoke.sh. The game's own turbo sounds play beside the synth's whine.
+- Next: the user listens; tune the whine.
+
 ## 2026-11-30 - audio: the engine synth in the game, every car pre-tuned (built; not heard)
 - Asked: port the sandbox's synth to C++ and put it in the game, tuned beforehand for every car (Windows not needed).
   Recomp > Game > Engine Samples now Console / Full / **Synth** (setting engine_synth, off by default,

@@ -4,17 +4,24 @@
 //
 // Where it goes in (FINDINGS "Sound"): all of a car's engine loops, and nothing else, send to mix bin 11 + the car's
 // index; the DSP image's distortion works that bin and the car's FX-in voice plays it. Here the bin's samples are
-// replaced after that effect (the synth does not go through the console's hard clip), so the game's own panning,
-// distance level, volume curve and reverb send stay. The loops still play, unheard, and are used for two things: the
-// synth is silent while they are, and its level follows theirs while the throttle is down. Some loops also play
-// straight to the speakers; that copy is faded out as the synth fades in (GameInfo::sender_dry_level).
+// replaced before that effect (GameInfo::fx_source), so the synth is treated as the loops are:
+// - the loops' own low pass and EQ (those of the loudest one), run on the synth the same way;
+// - the engine distortion, Console, Smooth or Off (with Smooth, the same saturation, driven as the loudest loop is);
+// - the copy some loops also play straight to the speakers and the reverb: faded out for the loops and played for the
+//   synth at the same levels for what is in the bin (sender_dry_level, FxSource::beside);
+// - the FX-in voice's pan, distance level, volume curve and reverb send, so the game's reverb and Street reverb;
+// - Doppler: the whole synth sound, echoes and noises too, played faster or slower as a recording is.
+// The loops still play, unheard: the synth is silent while they are, and its level follows theirs, before the effect,
+// while the throttle is down. The player's car's synth is also kPlayerBoost louder after the effect. Turbo cars and
+// supercharged ones have the synth's own whine (the user's choice: it goes through the same effects), beside the turbo
+// and compressor sounds the game plays itself.
 //
 // From the game: the car's revs and throttle from its engine sound's inputs after each update (0x11F460: the RPM input at
 // object+0x310 is the engine's rpm / 10,000, THRO at +0x33C, each value at +8; object+4 is the car's index), its name
 // from the definition set up for it (sound_banks.cpp), and its Doppler factor (doppler.cpp). The game's per loop low
-// pass and EQ filters shape the loops, not the synth.
+// pass and EQ filters are read from the mixer (above).
 //
-// Not heard by anyone yet. A car with no tuning (the disc's "default", DLC cars), a bin with no
+// A car with no tuning (the disc's "default", DLC cars), a bin with no
 // fresh inputs, and every bin with the setting off keep the game's own sound.
 // PGR2_ENGINE_SYNTH_LOG=1: every 5 s each live slot's revs, throttle, levels, gain and the time its blocks took.
 // PGR2_ENGINE_SYNTH_FLIP=N (testing): the setting turned on and off every N seconds, to try the change in play.
@@ -26,14 +33,16 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
+#include "app/app.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
 #include "engine_synth_core.h"
 #include "kernel/kernel.h"
 
 namespace pgr2 {
-extern bool engine_synth;  // src/common/game_info.cpp
+extern bool engine_synth, engine_distortion, engine_distortion_smooth;  // src/common/game_info.cpp
 }
 
 X86_EXTERN_FUNC(__imp__sub_0011F460);
@@ -55,6 +64,7 @@ constexpr float kWet = 0.7f;           // of the exhaust through the impulse res
 constexpr float kCeiling = 1.6f;       // the guard on a bin's samples: straight to 0.96, never past 1.57
 constexpr double kStrength = 0.8;      // of the tuned equaliser (the sandbox's default)
 constexpr double kRpmScale = 10000;    // the game's RPM input is the engine's rpm over this
+constexpr float kPlayerBoost = 1.41f;  // the player's synth after the effect, +3 dB: the user found it a little quiet
 constexpr int64_t kStaleMs = 1000;     // inputs older than this: the car's sound is not being updated
 // a synth just started runs unheard while its pipes fill, and measures its own level once they have
 constexpr uint32_t kSettle = kRate / 20, kWarm = kRate * 3 / 20;  // 50 and 150 ms
@@ -82,6 +92,14 @@ struct Slot {
     double heard_orig = 0, heard_synth = 0;  // mean squares, followed while the throttle is down
     double gain = 0;  // that brings the synth to the loops' level
     double level = 1, level_was = 1;
+    // Doppler: the synth runs at its own time and is read at the factor's pace
+    float made_was[4] = {};  // its last samples, for the 4 point interpolation
+    double made_at = 0;      // how far between made_was[1] and [2] the next output is
+    // the loops' filters, followed as the mixer follows them
+    float lp_g = 0, lp_k = 1, lp_mix = 0, eq_g = 0, eq_k = 1, eq_gain = 0, lp_s[2] = {}, eq_s[2] = {};
+    bool tuned_filters = false;
+    float smooth_drive = 0, smooth_gain = 0;  // Smooth distortion: into the saturation, and back to the loops' level
+    float unsaturated = 0;  // the loops' level before Smooth's saturation over their level in the bin; 0 not yet known
     uint32_t age = 0;  // frames since it started
     double warm_orig = 0, warm_synth = 0;
     bool running = false;
@@ -112,7 +130,7 @@ bool LogOn() {
     return on;
 }
 struct Seen {
-    double in = 0, out = 0, orig = 0, us_max = 0, us = 0;
+    double out = 0, orig = 0, us_max = 0, us = 0;
     uint64_t frames = 0, blocks = 0;
 };
 Seen g_seen[kSlots];
@@ -124,11 +142,10 @@ float F(uint32_t address) {
     return f;
 }
 
-// one chunk of a slot's synth, in the bin's units, before its level is matched to the loops'
-void Render(Slot& s, float rev, float throttle, float doppler, float* out, uint32_t frames) {
+// one chunk of the synth with its impulse response and tuning, at its own pace
+void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
     s.engine.p.rpm = std::max(600.0, double(rev) * kRpmScale);
     s.engine.p.throttle = std::clamp(throttle, 0.0f, 1.0f);
-    s.engine.p.transpose = 12 * std::log2(std::clamp(double(doppler), 0.5, 2.0));
     double gains[kBands], level_db = 0;
     TuningAt(s.car->tuning, rev, gains, level_db);
     for (int b = 0; b < kBands; b++) s.eq[b].set(BandHz(b), kEqQ, gains[b] * kStrength, kRate);
@@ -140,6 +157,54 @@ void Render(Slot& s, float rev, float throttle, float doppler, float* out, uint3
         double y = double(exhaust[i]) * (1 - kWet) + double(s.echo.run(exhaust[i])) * kWet + direct[i];
         for (Peak& f : s.eq) y = f.run(y);
         out[i] = float(y * (s.level_was + (s.level - s.level_was) * (i + 1) / double(frames)));
+    }
+}
+
+// the same, heard through Doppler: as many of the synth's samples as the factor asks for each one played, so every part
+// of the sound moves in pitch together, as a recording played faster or slower does
+void RenderDoppler(Slot& s, float rev, float throttle, float doppler, float* out, uint32_t frames) {
+    const double step = std::clamp(double(doppler), 0.5, 2.0);
+    float own[2 * kChunk + 8];
+    // exactly as many new samples as the read position passes, so the last four made are the four kept
+    const uint32_t needed = ReadAhead(s.made_at, step, frames);
+    for (uint32_t done = 0; done < needed;) {
+        const uint32_t n = std::min<uint32_t>(needed - done, kChunk);
+        Render(s, rev, throttle, own + 4 + done, n);
+        done += n;
+    }
+    std::copy(s.made_was, s.made_was + 4, own);
+    s.made_at = ReadAt(own, s.made_at, step, out, frames);
+    std::copy(own + needed, own + needed + 4, s.made_was);
+}
+
+// the loops' low pass and parametric peak, as the mixer runs them on a voice (dsound.cpp), gliding as there
+void FilterAsLoops(Slot& s, const app::FxSource& bin, float* x, uint32_t frames) {
+    if (!s.tuned_filters) s.lp_g = bin.lp_g, s.lp_k = bin.lp_k, s.eq_g = bin.eq_g, s.eq_k = bin.eq_k, s.tuned_filters = true;
+    for (uint32_t i = 0; i < frames; i++) {
+        s.lp_g += (bin.lp_g - s.lp_g) * 0.01f, s.lp_k += (bin.lp_k - s.lp_k) * 0.01f;
+        s.lp_mix = bin.lp_mix > s.lp_mix ? std::min(bin.lp_mix, s.lp_mix + 1.0f / 240) : std::max(bin.lp_mix, s.lp_mix - 1.0f / 240);
+        s.eq_g += (bin.eq_g - s.eq_g) * 0.01f, s.eq_k += (bin.eq_k - s.eq_k) * 0.01f;
+        s.eq_gain = bin.eq_gain > s.eq_gain ? std::min(bin.eq_gain, s.eq_gain + 1.0f / 240)
+                                            : std::max(bin.eq_gain, s.eq_gain - 1.0f / 240);
+        float v = x[i];
+        auto section = [](float g, float k, float* z, float in, float& band) {
+            const float a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
+            const float v3 = in - z[1], v1 = a1 * z[0] + a2 * v3, v2 = z[1] + a2 * z[0] + a3 * v3;
+            z[0] = 2 * v1 - z[0], z[1] = 2 * v2 - z[1];
+            band = v1;
+            return v2;
+        };
+        if (s.lp_g > 0) {
+            float band;
+            const float low = section(s.lp_g, s.lp_k, s.lp_s, v, band);
+            v += (low - v) * s.lp_mix;
+        }
+        if (s.eq_g > 0) {
+            float band;
+            section(s.eq_g, s.eq_k, s.eq_s, v, band);
+            v += s.eq_gain * s.eq_k * band;
+        }
+        x[i] = v;
     }
 }
 }  // namespace
@@ -176,17 +241,25 @@ void EngineSynthDoppler(uint32_t source, float factor) {
         if (in.object == source && factor > 0 && std::isfinite(factor)) in.doppler = factor;
 }
 
-bool EngineSynthWants(uint32_t slot) {
-    if (slot >= kSlots || !g_have[slot]) return false;
-    return engine_synth || g_dry[slot] < 1.0f;  // on, or the synth still to fade out
+bool EngineSynthPlaying(uint32_t slot) { return slot < kSlots && g_dry[slot] < 1.0f && NowMs() - g_dry_when[slot] < 100; }
+
+void EngineSynthAfterEffect(uint32_t slot, float* x, uint32_t frames) {
+    if (slot != 0) return;  // the player's car
+    const float gain = 1 + (kPlayerBoost - 1) * (1 - g_dry[slot]);
+    for (uint32_t i = 0; i < frames; i++) x[i] *= gain;
 }
 
-bool EngineSynthProcess(uint32_t slot, const float* mixed, float* x, uint32_t frames) {
-    if (slot >= kSlots) return false;
+void EngineSynthSource(app::FxSource& bin) {
+    // effect n works bin 11 + n, car n's
+    const uint32_t slot = bin.bin - 11, frames = bin.frames;
+    if (slot >= kSlots || bin.effect != slot || !g_have[slot] || (!engine_synth && !(g_dry[slot] < 1.0f))) return;
+    float layer = 0, total = 0;
+    SmoothLayerLevels(slot, layer, total);  // asked every block, so they are this block's
     std::lock_guard lock(g_mutex);
     Slot* s = g_slot[slot].get();
-    if (!s) return false;
+    if (!s) return;
     const auto start = std::chrono::steady_clock::now();
+    float* x = bin.samples;
     const float rev = g_in[slot].rev, throttle = g_in[slot].throttle, doppler = g_in[slot].doppler;
     const int64_t when = g_in[slot].when;
     const bool fresh = when && NowMs() - when < kStaleMs && std::isfinite(rev) && std::isfinite(throttle);
@@ -194,73 +267,117 @@ bool EngineSynthProcess(uint32_t slot, const float* mixed, float* x, uint32_t fr
     if (want == 0 && s->mix == 0) {
         s->running = false;
         g_dry[slot] = 1.0f;
-        return false;
+        return;
     }
     if (!s->running) {  // starting: at the car's revs, not gliding to them
         s->engine.jump(std::max(600.0, double(rev) * kRpmScale), throttle);
         s->engine.p.rpm = std::max(600.0, double(rev) * kRpmScale), s->engine.p.throttle = throttle;
         s->heard_orig = s->heard_synth = s->gain = 0, s->gate = 0;
         s->warm_orig = s->warm_synth = 0, s->age = 0;
+        s->tuned_filters = false, s->smooth_drive = s->smooth_gain = s->unsaturated = 0;
         s->running = true;
+    }
+    static std::vector<float> beside;  // the audio thread's only
+    beside.assign(frames, 0.0f);
+    const bool smooth = engine_distortion && engine_distortion_smooth;
+    // With Smooth, the bin already holds the loops saturated, which raises them many times over, while their direct
+    // copies are not saturated. So the synth's direct copy is taken at the loops' level from before the saturation
+    float direct_scale = 1.0f;
+    if (smooth) {
+        double bin_square = 0;
+        for (uint32_t i = 0; i < frames; i++) bin_square += double(x[i]) * x[i];
+        const float in_bin = float(std::sqrt(bin_square / std::max<uint32_t>(frames, 1)));
+        if (total > 1e-6f && in_bin > 1e-5f) {
+            const float now = std::clamp(total / in_bin, 0.0f, 1.5f);
+            s->unsaturated = s->unsaturated > 0 ? s->unsaturated + (now - s->unsaturated) * 0.1f : now;
+        }
+        direct_scale = s->unsaturated;  // none until known
     }
     for (uint32_t done = 0; done < frames;) {
         const uint32_t n = std::min<uint32_t>(frames - done, kChunk);
         float made[kChunk];
-        Render(*s, fresh ? rev : float(s->engine.p.rpm / kRpmScale), fresh ? throttle : 0.0f, doppler, made, n);
-        double in = 0, orig = 0, synth = 0;
+        RenderDoppler(*s, fresh ? rev : float(s->engine.p.rpm / kRpmScale), fresh ? throttle : 0.0f, doppler, made, n);
+        FilterAsLoops(*s, bin, made, n);
+        double loops = 0, synth = 0;
         for (uint32_t i = 0; i < n; i++) {
-            in += double(mixed[done + i]) * mixed[done + i];
-            orig += double(x[done + i]) * x[done + i];
+            loops += double(x[done + i]) * x[done + i];
             synth += double(made[i]) * made[i];
         }
-        in /= n, orig /= n, synth /= n;
-        const float open = float(std::clamp((std::sqrt(in) - 0.0003) / 0.001, 0.0, 1.0));  // are the loops sounding
-        // the level: the loops' as the console would play them, followed over half a second while the throttle is down,
-        // so that lifting off sounds as much quieter as the synth makes it. Found quickly at first
+        loops /= n, synth /= n;
+        const float open = float(std::clamp((std::sqrt(loops) - 0.0003) / 0.001, 0.0, 1.0));  // are the loops sounding
+        // the level: the loops' going into the effect, followed over half a second while the throttle is down, so that
+        // lifting off sounds as much quieter as the synth makes it (before whatever the distortion does to it)
         double gain_was = s->gain;
-        const bool heard = open >= 1 && orig > 1e-8 && synth > 1e-10;
+        const bool heard = open >= 1 && loops > 1e-10 && synth > 1e-10;
         s->age = std::min(s->age + n, 2 * kWarm);
         if (s->gain == 0) {  // the first level, from the loops and the synth over the end of the warm up
-            if (heard && s->age > kSettle) s->warm_orig += orig * n, s->warm_synth += synth * n;
+            if (heard && s->age > kSettle) s->warm_orig += loops * n, s->warm_synth += synth * n;
             if (s->age >= kWarm && s->warm_synth > 0) {
-                s->gain = std::clamp(std::sqrt(s->warm_orig / s->warm_synth), 0.001, 12.0);
+                s->gain = std::clamp(std::sqrt(s->warm_orig / s->warm_synth), 0.0005, 24.0);
                 s->heard_synth = std::max(synth, 1e-10);
                 s->heard_orig = s->heard_synth * s->gain * s->gain;
             }
         } else if (heard && throttle > 0.7f) {
             const double a = 1.0 - std::exp(-double(n) / (0.5 * kRate));
-            s->heard_orig += a * (orig - s->heard_orig);
+            s->heard_orig += a * (loops - s->heard_orig);
             s->heard_synth += a * (synth - s->heard_synth);
-            s->gain = std::clamp(std::sqrt(s->heard_orig / s->heard_synth), 0.001, 12.0);
+            s->gain = std::clamp(std::sqrt(s->heard_orig / s->heard_synth), 0.0005, 24.0);
         }
         if (gain_was == 0) gain_was = s->gain;
         const float target = s->gain > 0 ? want : 0.0f;  // the game's sound until the synth has a level
         bool finite = true;
         for (uint32_t i = 0; i < n; i++) {
             s->gate += (open - s->gate) * (open > s->gate ? 0.002f : 0.00035f);  // about 10 and 60 ms
-            const float step = 1.0f / (0.03f * kRate);                            // 30 ms between the two sounds
-            s->mix = target > s->mix ? std::min(target, s->mix + step) : std::max(target, s->mix - step);
             const double gain = gain_was + (s->gain - gain_was) * (i + 1) / double(n);
-            // a guard only, with room over the peaks: the bin still goes through the car's own level (its FX-in voice)
-            const float y = SoftLimit(float(made[i] * gain) / kCeiling) * kCeiling * s->gate;
-            finite &= std::isfinite(y);
-            made[i] = y;
+            // a guard only, with room over the peaks: the bin still goes through the effect and the car's own level
+            made[i] = SoftLimit(float(made[i] * gain) / kCeiling) * kCeiling * s->gate;
+            finite &= std::isfinite(made[i]);
         }
         if (!finite) {  // never expected: drop the car back to the game's sound and say so
             LOGR_FIRST(4, "pgr2: engine synth: car %u made a value that is not a number: the game's own sound again", slot);
             g_slot[slot].reset();
             g_have[slot] = false;
             g_dry[slot] = 1.0f;
-            return done > 0;
+            return;
         }
-        for (uint32_t i = 0; i < n; i++) x[done + i] = x[done + i] * (1 - s->mix) + made[i] * s->mix;
+        // beside the bin, as the loops' direct copies are: clean, before any distortion
+        float clean[kChunk];
+        std::copy(made, made + n, clean);
+        if (smooth && layer > 1e-5f) {
+            // Smooth saturates each loop alone before the sum, so the synth is saturated as one more layer: driven as
+            // hard as the loudest loop is, then put back to the level it had, which already matches the loops' sum
+            double before = 0;
+            for (uint32_t i = 0; i < n; i++) before += double(made[i]) * made[i];
+            const double rms = std::sqrt(before / n);
+            if (rms > 1e-6) {
+                const float drive = float(std::clamp(double(layer) / rms, 0.05, 20.0));
+                s->smooth_drive = s->smooth_drive > 0 ? s->smooth_drive + (drive - s->smooth_drive) * 0.2f : drive;
+                for (uint32_t i = 0; i < n; i++) made[i] *= s->smooth_drive;
+                FxSend(bin.effect, bin.state, bin.words, ~0u, made, n);
+                double after = 0;
+                for (uint32_t i = 0; i < n; i++) after += double(made[i]) * made[i];
+                if (after > 1e-12) {
+                    const float back = float(std::sqrt(before / after));
+                    const float was = s->smooth_gain > 0 ? s->smooth_gain : back;
+                    s->smooth_gain = was + (back - was) * 0.2f;
+                    for (uint32_t i = 0; i < n; i++) made[i] *= was + (s->smooth_gain - was) * float(i + 1) / float(n);
+                }
+            }
+        }
+        for (uint32_t i = 0; i < n; i++) {
+            const float step = 1.0f / (0.03f * kRate);  // 30 ms between the two sounds
+            s->mix = target > s->mix ? std::min(target, s->mix + step) : std::max(target, s->mix - step);
+            beside[done + i] = clean[i] * direct_scale * s->mix * (slot == 0 ? kPlayerBoost : 1.0f);
+            x[done + i] = x[done + i] * (1 - s->mix) + made[i] * s->mix;
+        }
         if (LogOn()) {
             Seen& seen = g_seen[slot];
-            seen.in += in * n, seen.orig += orig * n, seen.frames += n;
+            seen.orig += loops * n, seen.frames += n;
             for (uint32_t i = 0; i < n; i++) seen.out += double(x[done + i]) * x[done + i];
         }
         done += n;
     }
+    bin.beside = beside.data();
     g_dry[slot] = 1.0f - s->mix;
     g_dry_when[slot] = NowMs();
     if (LogOn()) {
@@ -268,14 +385,14 @@ bool EngineSynthProcess(uint32_t slot, const float* mixed, float* x, uint32_t fr
         const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
         seen.us += us, seen.us_max = std::max(seen.us_max, us), seen.blocks++;
         if (seen.frames >= 5 * kRate) {
-            LOGR("pgr2: engine synth: car %u %-14s rev %.3f throttle %.2f doppler %.3f | rms: loops mixed %.4f, console %.4f, "
-                 "played %.4f | gain %.2f mix %.2f | %.0f us a block on average, %.0f at most",
-                 slot, s->car->name, rev, throttle, doppler, std::sqrt(seen.in / seen.frames), std::sqrt(seen.orig / seen.frames),
-                 std::sqrt(seen.out / seen.frames), s->gain, s->mix, seen.us / seen.blocks, seen.us_max);
+            LOGR("pgr2: engine synth: car %u %-14s rev %.3f throttle %.2f doppler %.3f | rms before the effect: loops %.4f, "
+                 "bin %.4f | gain %.2f mix %.2f | low pass %.3f g %.3f eq %.2f smooth layer %.4f | %.0f us a block on average, "
+                 "%.0f at most", slot, s->car->name, rev, throttle, doppler, std::sqrt(seen.orig / seen.frames),
+                 std::sqrt(seen.out / seen.frames), s->gain, s->mix, bin.lp_mix, bin.lp_g, bin.eq_gain, layer,
+                 seen.us / seen.blocks, seen.us_max);
             seen = Seen{};
         }
     }
-    return true;
 }
 
 float EngineSynthDryLevel(uint32_t bin) {
@@ -297,6 +414,9 @@ X86_FUNC(sub_0011F460) {
         return e ? std::atoi(e) : 0;
     }();
     if (flip > 0) pgr2::engine_synth = (NowMs() / 1000 / flip) & 1;
+    static std::atomic<int> was{-1};  // said when it changes, to place what is heard in the log
+    if (was.exchange(pgr2::engine_synth) != int(pgr2::engine_synth))
+        LOGR("pgr2: engine synth: setting %s", pgr2::engine_synth ? "on" : "off");
     const uint32_t car = kernel::R32(object + 4);
     if (car >= kSlots) return;
     const uint32_t rpm = kernel::R32(object + 0x310), throttle = kernel::R32(object + 0x33C);

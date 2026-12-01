@@ -46,6 +46,7 @@ for (const [name, l] of Object.entries(LAYOUTS)) {
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(8)} ${aspiration.padEnd(5)} ${response.padEnd(6)} difference below the signal: exhaust ${match[0].toFixed(0)} dB, direct ${match[1].toFixed(0)} dB, with echo ${match[2].toFixed(0)} dB`);
 }
+try { console.log(execFileSync(tool, ["--doppler"]).toString().trim()); } catch (e) { console.log(e.stdout.toString().trim()); failed++; }
 console.log(execFileSync(tool, ["--bench"]).toString().trim());
 fs.rmSync(work, { recursive: true, force: true });
 console.log(failed ? `${failed} engine types differ` : "the C++ synth matches the sandbox's");
