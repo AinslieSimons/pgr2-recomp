@@ -123,6 +123,11 @@ out of focus as a camera lens would, in place of the console's soft copy blended
 (1 by default, 0 the console's), `dof_strength` (percent); Recomp > Display, "Replay Blur". `PGR2_DOF`,
 `PGR2_DOF_STRENGTH`; `PGR2_DOF_DEBUG=1` shows the blur sizes, `PGR2_DOF_LOG=1` logs the sharp range.
 
+Motion blur is made after it, in the same views: moving things smear along their motion since the last frame
+(`src/game/motion.cpp`, the backend's `MotionBlur`). Setting `motion_blur` (percent, 100 by default: a film camera's
+shutter, open half of each frame; 0 off); Recomp > Display, "Motion Blur"; `PGR2_MOTION_BLUR`. `PGR2_MOTION_DEBUG`
+(1 to 4) shows the motion in place of both blurs.
+
 ## Baked ambient occlusion
 
 `gpu/baked_ao.{h,mm}` and `src/game/baked_ao.cpp`, the `baked_ao` setting (percent of the occlusion as baked, 60 by default,

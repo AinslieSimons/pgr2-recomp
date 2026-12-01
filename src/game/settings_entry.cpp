@@ -45,7 +45,7 @@ extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_li
     engine_distortion_smooth, street_reverb, full_engine_sound;
 extern uint32_t player_engine;
 extern uint32_t smoke_duration, smoke_density, doppler;
-extern uint32_t depth_of_field, dof_strength;
+extern uint32_t depth_of_field, dof_strength, motion_blur;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
 
 namespace {
@@ -402,6 +402,10 @@ const std::vector<Row> kDisplay = {
      [] { return Choices{u"Console", u"Camera Soft", u"Camera", u"Camera Strong"}; },
      [] { return !depth_of_field ? 0u : dof_strength < 80 ? 1u : dof_strength <= 130 ? 2u : 3u; },
      [](uint32_t i) { depth_of_field = i != 0; if (i) dof_strength = i == 1 ? 60 : i == 2 ? 100 : 160; }},
+    {u"Motion Blur", u"Replays and demos: moving things smear as they would on film.",
+     [] { return Choices{u"Off", u"Subtle", u"Film", u"Strong"}; },
+     [] { return !motion_blur ? 0u : motion_blur < 75 ? 1u : motion_blur <= 130 ? 2u : 3u; },
+     [](uint32_t i) { motion_blur = i == 0 ? 0 : i == 1 ? 50 : i == 2 ? 100 : 200; }},
 #endif
 };
 
