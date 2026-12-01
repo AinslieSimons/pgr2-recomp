@@ -2,6 +2,22 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: the engine cut-out was a NaN in our Doppler smoothing (fixed; branch audio-doppler-nan)
+- The user's race with the cut-out logging caught it: from 65.7 s to about 82 s every engine voice sat at 188 Hz with
+  curve(+0x6C) normal and every emitter's Doppler factor (+0xC4) NaN (7FC00000); the factors were 0.94-1.08 again after
+  the camera changed. The user heard it as heavy distortion in the tunnel: the full PCM loops at 188 Hz grind rather
+  than go silent as the ADPCM ones did.
+- Cause, `src/game/doppler.cpp`: a closing speed that is not a number (a velocity, most likely the listener's for one
+  frame) went into the per-source smoothing even though Measure marked it not ok; `s.v += (NaN - s.v) * ..` then kept
+  every source NaN until the next camera cut reset it, and clamping a NaN leaves it NaN.
+- Fix: such a reading is left out (logged, at most 20 lines, with both velocities), the smoothing runs only on good
+  readings and restarts if it ever holds a NaN, and the factor handed back is always a positive number (1 otherwise).
+- Player engine level (the user found it a little quiet): the in-car recording, muted, Engine Samples Console against
+  Full, each car's engine bin (11-16) before and after its effect over the last 100 s: equal within 0.4 dB, the whole
+  mix within 1 dB. Full samples did not change the levels; the player's bin is the game's own, about 4 dB over the next
+  car. No cut-out in either run (no NaN reading logged). Not heard; scripts/smoke.sh cannot run on macOS.
+- Next: the user listens; a player engine level setting if still wanted.
+
 ## 2026-11-30 - Engine Samples merged into main (not pushed)
 - The user asked. Main (camera blur, engine cut-out watch; sdk 076344a) merged into the branch, both Display page rows
   kept; the in-car recording muted on the merged build ran to its end, every car's full bank loaded, no failed read,
