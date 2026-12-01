@@ -16,6 +16,9 @@
   button, select { font: inherit; padding: 5px 10px; }
   button.on { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: 5px; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+  .scroll { overflow-x: auto; }
+  td input[type=number] { width: 70px; } td button { padding: 1px 6px; font-size: 12px; } td select { padding: 1px; font-size: 12px; }
+  td.file { max-width: 220px; overflow-wrap: anywhere; }
   #rpmText { font-size: 30px; font-variant-numeric: tabular-nums; }
   canvas { width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -35,8 +38,9 @@ It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Syn
   <div class="bar" role="group" aria-label="Sound source">
     <button data-source="game" class="on">Game loops</button>
     <button data-source="synth">Synth</button>
+    <button data-source="mod">Mod loops</button>
     <button data-source="both">Both</button>
-    <span>(key A switches game / synth)</span>
+    <span>(key A steps through game, mod loops if loaded, synth)</span>
   </div>
   <div class="bar">
     <span id="rpmText">900</span> rpm · gear <span id="gearText">N</span>
@@ -82,6 +86,26 @@ It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Syn
     <p class="note">1 = off. A rough stand-in for the game's engine distortion, applied to both sources.</p>
   </section></div>
 </div>
+
+<section>
+  <h2>Car-mod loops (your own folder of WAVs)</h2>
+  <p class="note">For engine loops <b>already extracted</b> to audio files, for example from a car mod you may use.
+  This page does not open or unpack sound banks. Give each loop its revs; the page blends them itself (not as the mod
+  does), by revs and, where the files say so, on / off throttle. A free download does not by itself allow reuse:
+  check the mod's terms. Files are read in this browser tab only; their names and your table settings are
+  remembered by this browser.</p>
+  <div class="bar">
+    <label>Folder <input type="file" id="modFolder" webkitdirectory></label>
+    <label>or files <input type="file" id="modFiles" multiple accept="audio/*,.wav"></label>
+  </div>
+  <div class="bar">
+    <label>Listen from <select id="modView"><option value="ext">Outside the car</option><option value="int">Inside the car</option><option value="any">All files together</option></select></label>
+    <label><input type="checkbox" id="modMatch" checked> Match overall loudness to the game loops</label>
+    <button id="modClear">Remove mod loops</button>
+  </div>
+  <p class="note" id="modText">Nothing loaded. Revs on the sliders = rev position × the Redline slider, so set Redline to the mod engine's.</p>
+  <div class="scroll"><table id="modTable" hidden><thead><tr><th>Use</th><th>File</th><th>Revs (rpm)</th><th>Find revs</th><th>Throttle</th><th>Heard from</th><th>Now</th><th>Check</th></tr></thead><tbody id="modRows"></tbody></table></div>
+</section>
 
 <section>
   <h2>Try your own loops</h2>

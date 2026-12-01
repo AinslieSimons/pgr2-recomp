@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - tools: sandbox car-mod loop importer; revs and throttle sliders fixed (not heard)
+- Asked: an importer for car-mod engine sounds. `tools/engine-sandbox` takes a folder of already-extracted loops
+  (no bank unpacking), reads revs / throttle / view from names, has a table to correct them, and blends them itself
+  (`modbank.js`, check-mod.mjs). Revs guessing is a button only: 7 of 24 right on synth loops of known revs.
+- Fixed: since 94f4015 the Revs and Throttle sliders snapped back on every drag (the slider was redrawn before its
+  value was read). Found by this run's test; checked now with real mouse click and drag in the built-in browser.
+- Evidence (muted): stand-in files rendered by the synth in the page: naming, view filter, on / off throttle, row
+  buttons, remembered settings, remove, no console errors. Not tried with a real mod; nobody has listened.
+
 ## 2026-11-30 - tools: sandbox synth v2, per-car tuning, Engine Simulator audio stages (not heard)
 - Asked: better synth (core, then tuning per car), and elements from Engine-Simulator/engine-sim-community-edition.
   That repo has no source and no licence (the Windows app only; says it is not open source): nothing taken. Taken

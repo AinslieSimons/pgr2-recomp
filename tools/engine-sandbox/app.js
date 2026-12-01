@@ -1,5 +1,7 @@
 import { LAYOUTS, ASPIRATION, CARS } from "./engines.js";
 import { DEFAULTS } from "./synth.js";
+import { parseName, guessRpm, blend, usable } from "./modbank.js";
+import { gameBands } from "./tune.js";
 import { RESPONSES, makeResponse, normalise } from "./ir.js";
 import { BANDS, EQ_Q, interpolate, pitchAt, spectrum, tune, tuningAt, estimatePitch } from "./tune.js";
 
@@ -17,7 +19,7 @@ const GEARS = [3.2, 2.2, 1.65, 1.32, 1.1, 0.94];
 
 const state = {
   car: null, slots: [], source: "game", synth: {}, rev: 0.13, throttle: 0, gear: 0, speed: 0,
-  auto: null, sweep: null, keys: new Set(), tuning: null, custom: null, loading: 0,
+  auto: null, sweep: null, keys: new Set(), tuning: null, custom: null, loading: 0, mod: [], modSolo: null, modGain: GAME_GAIN,
 };
 let audio = null;
 
@@ -31,6 +33,7 @@ async function startAudio() {
   const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0.6 });
   const meters = [new AnalyserNode(context, { fftSize: 4096 }), new AnalyserNode(context, { fftSize: 4096 })];
   const master = node(silent ? 0 : +$("master").value);
+  const modBus = node(GAME_GAIN), modOut = node(0), modMeter = new AnalyserNode(context, { fftSize: 4096 });
   const engine = new AudioWorkletNode(context, "engine-synth", { numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1] });
   // detailed synth: exhaust -> (dry + impulse response), plus direct sounds -> equaliser -> level
   const dry = node(), wet = node(0), convolver = new ConvolverNode(context, { disableNormalization: true });
@@ -50,9 +53,10 @@ async function startAudio() {
   const half = node(0.5);
   level.connect(half); engine.connect(half, 2); half.connect(limit).connect(synthTrim);
   game.connect(meters[0]); game.connect(gameOut).connect(mix);
+  modBus.connect(modMeter); modBus.connect(modOut).connect(mix);
   synthTrim.connect(meters[1]); synthTrim.connect(synthOut).connect(mix);
   mix.connect(shaper).connect(analyser).connect(master).connect(context.destination);
-  audio = { context, game, gameOut, synthTrim, synthOut, shaper, analyser, meters, master, engine, dry, wet, convolver, eq, level, voices: [] };
+  audio = { context, game, gameOut, synthTrim, synthOut, shaper, analyser, meters, master, engine, dry, wet, convolver, eq, level, modBus, modOut, modMeter, voices: [] };
   setResponse();
   setClip(); setSource(state.source); sendSynth();
   await buildVoices();
@@ -82,6 +86,7 @@ async function buildVoices() {
   audio.voices.forEach((v) => v.source.stop());
   audio.voices = slots.map(makeVoice);
   scheduleTune(true);
+  matchMod();
 }
 
 function replaceBuffer(index, buffer) {
@@ -90,6 +95,7 @@ function replaceBuffer(index, buffer) {
   audio.voices[index].source.stop();
   audio.voices[index] = makeVoice(state.slots[index]);
   scheduleTune();
+  matchMod();
 }
 
 function setClip() {
@@ -109,8 +115,9 @@ function setSource(source) {
   document.querySelectorAll("[data-source]").forEach((b) => b.classList.toggle("on", b.dataset.source === source));
   if (!audio) return;
   const t = audio.context.currentTime;
-  audio.gameOut.gain.setTargetAtTime(source === "synth" ? 0 : 1, t, 0.02);
-  audio.synthOut.gain.setTargetAtTime(source === "game" ? 0 : 1, t, 0.02);
+  audio.gameOut.gain.setTargetAtTime(source === "game" || source === "both" ? 1 : 0, t, 0.02);
+  audio.synthOut.gain.setTargetAtTime(source === "synth" || source === "both" ? 1 : 0, t, 0.02);
+  audio.modOut.gain.setTargetAtTime(source === "mod" ? 1 : 0, t, 0.02);
 }
 
 function synthParams() {
@@ -204,6 +211,7 @@ function carPreset() {
   for (const [key] of SLIDERS) showSlider($(`s_${key}`), state.synth[key]);
   if ($("response").value !== "own") $("response").value = aspiration === "na" ? "sports" : "road";
   setResponse(); sendSynth();
+  if (state.mod.length) $("modText").textContent = modSummary();
 }
 
 function showSlider(input, value) {
@@ -247,6 +255,154 @@ function drawSlots() {
     };
     return row;
   }));
+}
+
+// car-mod loops: the user's own folder, with its own table and blend
+const remembered = () => { try { return JSON.parse(localStorage.getItem("modLoops")) ?? {}; } catch { return {}; } };
+function remember() {
+  const all = remembered();
+  for (const e of state.mod) all[e.key] = { rpm: e.rpm, from: e.from, load: e.load, view: e.view, use: e.use };
+  try { localStorage.setItem("modLoops", JSON.stringify(all)); } catch { /* storage full or off: not essential */ }
+}
+
+function stopMod() {
+  for (const e of state.mod) { e.voice?.source.stop(); e.voice?.gain.disconnect(); }
+  state.mod = []; state.modSolo = null;
+}
+
+async function loadMod(fileList) {
+  const files = [...fileList].filter((f) => /\.(wav|ogg|flac|mp3|aiff?)$/i.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!files.length) { $("modText").textContent = "No audio files there. Sound banks (.bank) have to be extracted first, by you."; return; }
+  await startAudio();
+  stopMod();
+  $("modText").textContent = `Reading ${files.length} files…`;
+  const saved = remembered(), failed = [], entries = [];
+  for (const file of files.slice(0, 200)) {
+    let buffer;
+    try { buffer = await audio.context.decodeAudioData(await file.arrayBuffer()); }
+    catch { failed.push(file.name); continue; }
+    const path = file.webkitRelativePath || file.name, found = parseName(path), key = `${path}|${file.size}`;
+    const short = buffer.duration < 0.25;
+    const entry = {
+      key, name: path.split("/").pop(), buffer, rpm: found.rpm, load: found.load, view: found.view,
+      from: found.rpm ? "file name" : "", why: found.oneShot ? "not an engine loop, by its name" : short ? "very short" : "",
+      use: !!found.rpm && !found.oneShot && !short,
+    };
+    if (saved[key]) { // say where remembered revs first came from, so a guess stays marked as one
+      Object.assign(entry, saved[key]);
+      entry.from = entry.rpm ? `remembered (${(saved[key].from ?? "").replace(/^remembered \((.*)\)$/, "$1")})` : "";
+    }
+    const gain = new GainNode(audio.context, { gain: 0 }), source = new AudioBufferSourceNode(audio.context, { buffer, loop: true });
+    source.connect(gain).connect(audio.modBus);
+    source.start(0, Math.random() * buffer.duration);
+    entry.voice = { source, gain };
+    entries.push(entry);
+  }
+  state.mod = entries;
+  const views = new Set(entries.filter((e) => e.use).map((e) => e.view));
+  if (!views.has("ext") && views.has("int")) $("modView").value = "int";
+  drawMod(failed, files.length > 200);
+  matchMod();
+  if (entries.some((e) => e.use)) setSource("mod");
+}
+
+function modSummary(failed = [], cut = false) {
+  if (!state.mod.length) return "Nothing loaded.";
+  const playing = usable(state.mod, $("modView").value), missing = state.mod.filter((e) => !e.rpm && !e.why).length;
+  return `${state.mod.length} files; ${playing.length} play in this view`
+    + (missing ? `; ${missing} need revs (type them, or try Guess)` : "")
+    + `. Set the Redline slider (now ${state.synth.redline}) to this engine's.`
+    + (failed.length ? ` Could not read: ${failed.slice(0, 5).join(", ")}.` : "") + (cut ? " Only the first 200 files were read." : "");
+}
+
+function changedMod() { remember(); $("modText").textContent = modSummary(); matchMod(); }
+
+function drawMod(failed, cut) {
+  $("modTable").hidden = !state.mod.length;
+  $("modRows").replaceChildren(...state.mod.map((e, i) => {
+    const row = document.createElement("tr");
+    // file names are text from outside: never put them into markup
+    row.innerHTML = `<td><input type="checkbox" aria-label="Use"></td><td class="file"></td>
+      <td><input type="number" min="100" max="25000" step="50" aria-label="Revs"></td>
+      <td><button data-do="guess">Guess</button> <button data-do="half">½</button> <button data-do="double">×2</button></td>
+      <td><select data-k="load" aria-label="Throttle"><option value="on">On</option><option value="off">Off</option><option value="any">Both</option></select></td>
+      <td><select data-k="view" aria-label="Heard from"><option value="ext">Outside</option><option value="int">Inside</option><option value="any">Either</option></select></td>
+      <td data-mod="${i}"></td><td><button data-do="hear">Hear</button></td>`;
+    const use = row.querySelector("input[type=checkbox]"), rpm = row.querySelector("input[type=number]"), file = row.querySelector(".file");
+    const show = () => {
+      use.checked = e.use; rpm.value = e.rpm ?? "";
+      file.textContent = e.name;
+      const note = document.createElement("div");
+      note.className = "note"; note.style.margin = "0";
+      note.textContent = [e.from && `revs: ${e.from}`, e.why].filter(Boolean).join(" · ");
+      file.append(note);
+    };
+    const setRpm = (value, from) => {
+      const first = !e.rpm;
+      e.rpm = value > 0 ? Math.round(value) : null; e.from = e.rpm ? from : "";
+      if (!e.rpm) e.use = false; else if (first && !e.why) e.use = true;
+      show(); changedMod();
+    };
+    use.onchange = () => { e.use = use.checked && !!e.rpm; show(); changedMod(); };
+    rpm.onchange = () => setRpm(+rpm.value, "typed");
+    for (const select of row.querySelectorAll("select")) {
+      select.value = e[select.dataset.k];
+      select.onchange = () => { e[select.dataset.k] = select.value; changedMod(); };
+    }
+    row.querySelector("[data-do=guess]").onclick = () => {
+      const guess = guessRpm(spectrum(e.buffer.getChannelData(0), e.buffer.sampleRate), LAYOUTS[$("layout").value].events.length, state.synth.redline);
+      if (guess) setRpm(guess, "a guess, often wrong: check by ear");
+    };
+    row.querySelector("[data-do=half]").onclick = () => e.rpm && setRpm(e.rpm / 2, "changed by you");
+    row.querySelector("[data-do=double]").onclick = () => e.rpm && setRpm(e.rpm * 2, "changed by you");
+    const hear = row.querySelector("[data-do=hear]");
+    hear.onclick = () => {
+      const on = state.modSolo !== e;
+      state.modSolo = on ? e : null;
+      document.querySelectorAll("#modRows [data-do=hear]").forEach((b) => b.classList.toggle("on", on && b === hear));
+      if (!on) return;
+      setSource("mod");
+      if (e.rpm) { // put the revs where this loop is at its own pitch, so A compares like with like
+        manual(); state.rev = Math.max(0.1, Math.min(1, e.rpm / state.synth.redline)); state.throttle = e.load === "off" ? 0 : 1;
+        marks(); sendSynth();
+      }
+    };
+    show();
+    return row;
+  }));
+  $("modText").textContent = modSummary(failed, cut);
+}
+
+// One fixed gain for the whole set, so that the loops keep their own loudness against each other.
+function matchMod() {
+  state.modGain = GAME_GAIN;
+  if (!audio || !$("modMatch").checked || !state.mod.length) return;
+  const loops = loopData(), playing = usable(state.mod, $("modView").value);
+  if (!playing.length || !loops.length || loops.length !== state.slots.length) return;
+  for (const e of playing) e.square ??= e.buffer.getChannelData(0).reduce((a, x) => a + x * x, 0) / e.buffer.length;
+  const ratios = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((rev) => {
+    const game = gameBands(loops, rev).reduce((a, x) => a + x, 0);
+    const mod = [...blend(playing, rev * state.synth.redline, 1)].reduce((a, [e, v]) => a + v.volume ** 2 * e.square, 0);
+    return mod > 0 && game > 0 ? Math.sqrt(game / mod) : 0;
+  }).filter(Boolean).sort((a, b) => a - b);
+  if (ratios.length) state.modGain = GAME_GAIN * Math.max(0.05, Math.min(8, ratios[ratios.length >> 1]));
+}
+
+function tickMod() {
+  if (!audio || !state.mod.length) return;
+  const rpm = state.rev * state.synth.redline, t = audio.context.currentTime;
+  const mix = state.modSolo
+    ? new Map([[state.modSolo, { volume: 1, rate: state.modSolo.rpm ? rpm / state.modSolo.rpm : 1 }]])
+    : blend(usable(state.mod, $("modView").value), rpm, state.throttle);
+  audio.modBus.gain.setTargetAtTime(state.modGain, t, 0.05);
+  state.mod.forEach((e, i) => {
+    const v = mix.get(e), rate = v ? Math.max(0.1, Math.min(8, v.rate)) : null;
+    e.voice.gain.gain.setTargetAtTime(v ? v.volume : 0, t, 0.015);
+    if (rate) e.voice.source.playbackRate.setTargetAtTime(rate, t, 0.015);
+    const cell = document.querySelector(`[data-mod="${i}"]`);
+    if (cell) cell.textContent = v && v.volume > 0.005 ? `${Math.round(v.volume * 100)}% ×${rate.toFixed(2)}` : "";
+  });
 }
 
 // revs, gears and the two automatic demos
@@ -298,6 +454,7 @@ function tick() {
   const moved = drive(dt);
   $("rpmText").textContent = Math.round(state.rev * (state.synth.redline || 7000));
   $("gearText").textContent = state.gear || "N";
+  tickMod();
   const solo = state.slots.some((s) => s.solo);
   state.slots.forEach((slot, i) => {
     let volume = interpolate(slot.volume, state.rev);
@@ -348,7 +505,7 @@ $("synthSliders").innerHTML = SLIDERS.map(([key, label, min, max, step]) =>
   `<label class="row">${label}<input type="range" id="s_${key}" min="${min}" max="${max}" step="${step}"><output></output></label>`).join("");
 for (const [key] of SLIDERS) {
   $(`s_${key}`).oninput = (e) => { state.synth[key] = +e.target.value; showSlider(e.target); sendSynth(); };
-  $(`s_${key}`).onchange = () => scheduleTune();
+  $(`s_${key}`).onchange = () => { if (key === "redline") { matchMod(); $("modText").textContent = modSummary(); } scheduleTune(); };
 }
 $("response").append(...Object.entries(RESPONSES).map(([key, r]) => new Option(r.label, key)), new Option("Own WAV", "own"));
 $("layout").append(...Object.entries(LAYOUTS).map(([key, l]) => new Option(l.label, key)));
@@ -386,8 +543,8 @@ const marks = () => {
   $("auto").classList.toggle("on", state.auto !== null); $("sweep").classList.toggle("on", state.sweep !== null);
   showSlider($("revs"), state.rev); showSlider($("throttle"), state.throttle);
 };
-$("revs").oninput = (e) => { manual(); state.rev = +e.target.value; showSlider(e.target); sendSynth(); };
-$("throttle").oninput = (e) => { manual(); state.throttle = +e.target.value; showSlider(e.target); sendSynth(); };
+$("revs").oninput = (e) => { const value = +e.target.value; manual(); state.rev = value; showSlider(e.target, value); sendSynth(); };
+$("throttle").oninput = (e) => { const value = +e.target.value; manual(); state.throttle = value; showSlider(e.target, value); sendSynth(); };
 $("auto").onclick = async () => { const on = state.auto === null; manual(); await startAudio(); if (on) state.auto = 0; else { state.rev = 0.13; state.throttle = 0; sendSynth(); } marks(); };
 $("sweep").onclick = async () => { const on = state.sweep === null; manual(); await startAudio(); if (on) state.sweep = 0; else { state.rev = 0.13; state.throttle = 0; sendSynth(); } marks(); };
 $("master").oninput = (e) => { showSlider(e.target); if (audio && !silent) audio.master.gain.value = +e.target.value; };
@@ -402,11 +559,21 @@ addEventListener("keydown", (e) => {
     state.keys.add(e.code);
     if (!audio) startAudio();
   }
-  if (e.code === "KeyA" && !e.repeat) setSource(state.source === "game" ? "synth" : "game");
+  if (e.code === "KeyA" && !e.repeat) {
+    const order = state.mod.length ? ["game", "mod", "synth"] : ["game", "synth"];
+    setSource(order[(order.indexOf(state.source) + 1) % order.length]);
+  }
 });
 addEventListener("keyup", (e) => { state.keys.delete(e.code); if (e.code === "Space") e.preventDefault(); });
 addEventListener("blur", () => state.keys.clear());
 
+$("modFolder").onchange = $("modFiles").onchange = (e) => { if (e.target.files.length) loadMod(e.target.files); };
+$("modView").onchange = () => changedMod();
+$("modMatch").onchange = () => matchMod();
+$("modClear").onclick = () => {
+  stopMod(); drawMod(); $("modFolder").value = $("modFiles").value = "";
+  if (state.source === "mod") setSource("game");
+};
 ["revs", "throttle", "master", "synthLevel", "clip", "wet", "strength"].forEach((id) => showSlider($(id)));
 const names = await (await fetch("api/cars")).json();
 $("car").append(...names.map((n) => new Option(`${CARS[n]?.[0] ?? n}  [${n}]`, n)).sort((a, b) => a.text.localeCompare(b.text)));

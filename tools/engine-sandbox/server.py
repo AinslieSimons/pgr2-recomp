@@ -25,6 +25,7 @@ STATIC = {
     "/engine-sim-audio.js": ("engine-sim-audio.js", "text/javascript"),
     "/ir.js": ("ir.js", "text/javascript"),
     "/tune.js": ("tune.js", "text/javascript"),
+    "/modbank.js": ("modbank.js", "text/javascript"),
 }
 
 

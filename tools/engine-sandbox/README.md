@@ -46,6 +46,19 @@ Use **A** to switch between them at the same revs. The synth's pitch comes from 
 redline, so it may not match the game loops' pitch; move **Pitch (semitones)** to line them up.
 **Copy settings** gives you a line to keep for a synth sound you like (settings are not saved).
 
+**Car-mod loops** (`modbank.js`) loads a folder of engine loops that have **already been extracted** to audio
+files, for example from a car mod. It doesn't open or unpack sound banks. It reads revs, on / off throttle and
+inside / outside from each file's name where it can; you can type or change them. It blends neighbouring loops by
+revs (equal power), and on and off throttle loops by throttle. This is the sandbox's own blend, not the mod's:
+the mod's curves, effects and one-shot sounds aren't read. Set **Redline** to the mod engine's. **Match overall
+loudness** applies one gain to the whole set, from the game loops at full throttle. **Guess** estimates revs from
+the sound and is often wrong: on detailed-synth loops with known revs it was within 4% for 7 of 24 (8 more were
+out by an octave), so nothing is guessed unless you press it. Use **Hear** to check. Not yet tried with a real
+mod. The browser remembers file names and your table settings, not audio.
+
+A free download doesn't by itself allow reuse: check each mod's terms (and the game's, for its own files), and
+don't commit or share the audio.
+
 **Try your own loops** replaces any of the game's waves with a WAV file of yours, keeping the car's curves.
 Loops rendered by another tool can be judged this way.
 
@@ -67,6 +80,7 @@ disk. Don't commit or share anything saved from it.
 ```bash
 node tools/engine-sandbox/check.mjs            # basic synth
 node tools/engine-sandbox/check-detailed.mjs   # detailed synth
+node tools/engine-sandbox/check-mod.mjs        # car-mod importer: names, blend
 node tools/engine-sandbox/tunecheck.mjs        # tuning on every car; needs the server running
 ```
 
