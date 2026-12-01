@@ -27,11 +27,9 @@ Then open <http://127.0.0.1:8765/> and press **Start sound**. Needs Python 3 and
 
 **Tune to this car** (`tune.js`) renders the detailed synth at five rev points, compares its balance of low to
 high with the game loops there, and sets a 16-band equaliser and a level that follow the revs. Across the 101
-cars with loops (pitch left at 0), `tunecheck.mjs` measured the average tone difference falling from 7.5 to
-3.7 dB at full strength (2.7 dB with the estimated pitch applied). That measures tone balance only, **not
-realism**. It is matched at full throttle, with both loop sets. **Estimate pitch from loops** is rough: with the
-default engine settings, 41 of 101 cars gave a best fit at the edge of its search (the page then leaves the
-pitch alone), and the others are not verified.
+cars with loops, `tunecheck.mjs` measured the average tone difference falling from 6.6 to 2.2 dB at full strength.
+That measures tone balance only, **not realism**. It is matched at full throttle, with both loop sets, to the loops
+as they are (not as the game's distortion leaves them).
 
 ## Taken from Engine Simulator
 
@@ -41,6 +39,13 @@ timing jitter, air noise that follows the pulses, a rate-of-change mix, then an 
 simulation, engine definitions and sound files are **not** used.
 [engine-sim-community-edition](https://github.com/Engine-Simulator/engine-sim-community-edition) is not used:
 it has no source code or licence, only the Windows app, and says it is not open source.
+
+Revs are the curves' own scale, **rpm / 10,000** (as the game feeds them), so the synth plays at the car's true
+pitch. **Redline** sets where the gear run tops out and colours the synth.
+
+**In the game:** the same synth is in the game as Engine Samples > Synth (`src/game/engine_synth*`). After changing
+`synth2.js`, `ir.js` or `tune.js`, change `src/game/engine_synth_core.h` to match, check with `node parity.mjs`, and
+with the server running write the cars' tuning again with `node pretune.mjs`.
 
 Use **A** to switch between them at the same revs. The synth's pitch comes from the engine type and
 redline, so it may not match the game loops' pitch; move **Pitch (semitones)** to line them up.

@@ -18,7 +18,7 @@ for (const name of names) {
   for (const s of car.slots) s.spectrum = await load(s.bank, s.wave);
   const [, layout, redline, aspiration] = CARS[name]; const l = LAYOUTS[layout];
   const params = { events: l.events, pipe: l.pipe, pulse: l.pulse, lag: l.lag || 0, redline, aspiration };
-  const pitch = estimatePitch(car.slots, l.events.length * redline / 120);
+  const pitch = estimatePitch(car.slots, l.events.length * 10000 / 120);
   params.transpose = process.env.PITCH ? Math.round(pitch.semitones * 2) / 2 : 0; // the page leaves pitch alone by default
   const response = makeResponse(aspiration === "na" ? "sports" : "road", rate, l.pipe[0]);
   const t0 = performance.now(); const points = tune(rate, car.slots, params, response, 0.7); const ms = performance.now() - t0;

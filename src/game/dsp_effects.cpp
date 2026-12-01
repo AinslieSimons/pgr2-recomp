@@ -23,8 +23,10 @@
 #include <cstring>
 #include <filesystem>
 #include <unordered_map>
+#include <vector>
 
 #include "app/app.h"
+#include "engine_synth.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
 
@@ -123,7 +125,8 @@ void FxSend(uint32_t effect, int32_t* st, uint32_t words, uint32_t voice, float*
     }
 }
 
-bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
+// the console's effect (or nothing, with it off) on an engine bin
+static bool ConsoleEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
     if (effect >= kEngines || words < kWords || !engine_distortion) return false;
     // its first run sets g, until the title writes it (the code at 0x05: bset #0 of the flags, word 7 = 0x370000)
     if (!(st[4] & 1)) {
@@ -188,6 +191,16 @@ bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t 
     }
     g_time[effect] += frames;
     return true;
+}
+
+// effect n works engine bin 11 + n, which is car n's: with the engine synth on, the synth's sound takes the bin's place
+// after the console's effect, which still runs for the level the synth follows
+bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
+    if (effect >= kEngines || !EngineSynthWants(effect)) return ConsoleEffect(effect, st, words, x, frames);
+    static std::vector<float> mixed;  // the audio thread's only
+    mixed.assign(x, x + frames);
+    const bool worked = ConsoleEffect(effect, st, words, x, frames);
+    return EngineSynthProcess(effect, mixed.data(), x, frames) || worked;
 }
 
 }  // namespace pgr2

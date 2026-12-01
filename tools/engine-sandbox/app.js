@@ -3,7 +3,7 @@ import { DEFAULTS } from "./synth.js";
 import { parseName, guessRpm, blend, usable, bankMix, trackDb } from "./modbank.js";
 import { gameBands } from "./tune.js";
 import { RESPONSES, makeResponse, normalise } from "./ir.js";
-import { BANDS, EQ_Q, interpolate, pitchAt, spectrum, tune, tuningAt, estimatePitch } from "./tune.js";
+import { BANDS, EQ_Q, interpolate, pitchAt, spectrum, tune, tuningAt, estimatePitch, RPM_SCALE } from "./tune.js";
 
 const $ = (id) => document.getElementById(id);
 const GAME_GAIN = 0.35; // several loops add up: leave headroom
@@ -138,7 +138,7 @@ function synthParams() {
 function sendSynth() {
   if (!audio) return;
   audio.engine.port.postMessage({
-    ...synthParams(), model: $("model").value, rpm: state.rev * state.synth.redline, throttle: state.throttle,
+    ...synthParams(), model: $("model").value, rpm: state.rev * RPM_SCALE, throttle: state.throttle,
   });
 }
 
@@ -199,7 +199,7 @@ async function matchPitch() {
   const loops = loopData();
   if (!loops.length) return;
   const layout = LAYOUTS[$("layout").value];
-  const found = estimatePitch(loops, layout.events.length * state.synth.redline / 120);
+  const found = estimatePitch(loops, layout.events.length * RPM_SCALE / 120);
   if (Math.abs(found.semitones) >= 4.5) { // the best fit is at the edge of the search: not a real match
     $("pitchText").textContent = "No clear match for the pitch; left as it was. Set it by ear.";
     return;
@@ -343,12 +343,12 @@ function drawLayers() {
   }));
   const top = Math.max(...tracks.flatMap((t) => t.loops.map((l) => l.end)));
   $("modText").textContent = `${state.bank.name}: ${tracks.length} layers, ${tracks.reduce((a, t) => a + t.loops.length, 0)} placed loops, `
-    + `up to ${Math.round(top)} rpm. Revs follow the Redline slider (now ${state.synth.redline}). Pops, gear and other one-shot sounds are not played.`;
+    + `up to ${Math.round(top)} rpm. Pops, gear and other one-shot sounds are not played.`;
 }
 
 // loops start when they become audible and stop shortly after they fall silent
 function tickBank() {
-  const bank = state.bank, rpm = state.rev * state.synth.redline, t = audio.context.currentTime;
+  const bank = state.bank, rpm = state.rev * RPM_SCALE, t = audio.context.currentTime;
   const angle = $("modView").value === "int" ? 0 : +$("angle").value;
   const tracks = bankTracks(), mix = bankMix(tracks, rpm, state.throttle, angle, bank.muted);
   audio.modBus.gain.setTargetAtTime(state.modGain, t, 0.05);
@@ -387,7 +387,7 @@ function matchBank() {
   const angle = $("modView").value === "int" ? 0 : +$("angle").value;
   const ratios = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((rev) => {
     const game = gameBands(loops, rev).reduce((a, x) => a + x, 0);
-    const mod = [...bankMix(bankTracks(), rev * state.synth.redline, 1, angle, state.bank.muted)]
+    const mod = [...bankMix(bankTracks(), rev * RPM_SCALE, 1, angle, state.bank.muted)]
       .reduce((a, [loop, v]) => a + v.volume ** 2 * state.bank.sounds.get(loop.wave).square, 0);
     return mod > 0 && game > 0 ? Math.sqrt(game / mod) : 0;
   }).filter(Boolean).sort((a, b) => a - b);
@@ -436,7 +436,7 @@ function modSummary(failed = [], cut = false) {
   const playing = usable(state.mod, $("modView").value), missing = state.mod.filter((e) => !e.rpm && !e.why).length;
   return `${state.mod.length} files; ${playing.length} play in this view`
     + (missing ? `; ${missing} need revs (type them, or try Guess)` : "")
-    + `. Set the Redline slider (now ${state.synth.redline}) to this engine's.`
+    + "."
     + (failed.length ? ` Could not read: ${failed.slice(0, 5).join(", ")}.` : "") + (cut ? " Only the first 200 files were read." : "");
 }
 
@@ -488,7 +488,7 @@ function drawMod(failed, cut) {
       if (!on) return;
       setSource("mod");
       if (e.rpm) { // put the revs where this loop is at its own pitch, so A compares like with like
-        manual(); state.rev = Math.max(0.1, Math.min(1, e.rpm / state.synth.redline)); state.throttle = e.load === "off" ? 0 : 1;
+        manual(); state.rev = Math.max(0.1, Math.min(1, e.rpm / RPM_SCALE)); state.throttle = e.load === "off" ? 0 : 1;
         marks(); sendSynth();
       }
     };
@@ -511,7 +511,7 @@ function matchMod() {
   for (const e of playing) e.square ??= e.buffer.getChannelData(0).reduce((a, x) => a + x * x, 0) / e.buffer.length;
   const ratios = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((rev) => {
     const game = gameBands(loops, rev).reduce((a, x) => a + x, 0);
-    const mod = [...blend(playing, rev * state.synth.redline, 1)].reduce((a, [e, v]) => a + v.volume ** 2 * e.square, 0);
+    const mod = [...blend(playing, rev * RPM_SCALE, 1)].reduce((a, [e, v]) => a + v.volume ** 2 * e.square, 0);
     return mod > 0 && game > 0 ? Math.sqrt(game / mod) : 0;
   }).filter(Boolean).sort((a, b) => a - b);
   if (ratios.length) state.modGain = GAME_GAIN * Math.max(0.05, Math.min(8, ratios[ratios.length >> 1]));
@@ -520,7 +520,7 @@ function matchMod() {
 function tickMod() {
   if (audio && state.bank) return tickBank();
   if (!audio || !state.mod.length) return;
-  const rpm = state.rev * state.synth.redline, t = audio.context.currentTime;
+  const rpm = state.rev * RPM_SCALE, t = audio.context.currentTime;
   const mix = state.modSolo
     ? new Map([[state.modSolo, { volume: 1, rate: state.modSolo.rpm ? rpm / state.modSolo.rpm : 1 }]])
     : blend(usable(state.mod, $("modView").value), rpm, state.throttle);
@@ -536,11 +536,12 @@ function tickMod() {
 
 // revs, gears and the two automatic demos
 function drive(dt) {
+  const limit = Math.min(1, (state.synth.redline || 7000) / RPM_SCALE); // revs are rpm / 10,000
   const key = (...k) => k.some((x) => state.keys.has(x));
   if (state.sweep !== null) {
     state.sweep += dt;
     const t = state.sweep % 24;
-    state.rev = 0.12 + 0.86 * (t < 14 ? t / 14 : Math.max(0, 1 - (t - 14) / 10));
+    state.rev = (0.12 + 0.86 * (t < 14 ? t / 14 : Math.max(0, 1 - (t - 14) / 10))) * limit;
     state.throttle = t < 14 ? 1 : 0;
     state.gear = 0;
   } else if (state.auto !== null || key("Space", "ArrowUp", "KeyB") || state.gear > 0) {
@@ -557,7 +558,7 @@ function drive(dt) {
     const ratio = GEARS[state.gear - 1];
     state.speed = Math.max(0, state.speed + dt * (gas * 0.045 * ratio - 0.012 - brake * 0.22 - (gas ? 0 : 0.015)));
     const target = Math.max(gas && state.gear === 1 ? 0.32 : 0.13, state.speed * ratio);
-    state.rev += (Math.min(1, target) - state.rev) * Math.min(1, dt * 12);
+    state.rev += (Math.min(1, target) * limit - state.rev) * Math.min(1, dt * 12);
     state.throttle = state.shift > 0 ? 0 : gas;
     state.shift = Math.max(0, (state.shift || 0) - dt);
     if (state.speed * ratio > 0.96 && state.gear < GEARS.length) { state.gear++; state.shift = 0.18; }
@@ -581,7 +582,7 @@ function tick() {
   const now = performance.now(), dt = Math.min(0.1, (now - previous) / 1000);
   previous = now;
   const moved = drive(dt);
-  $("rpmText").textContent = Math.round(state.rev * (state.synth.redline || 7000));
+  $("rpmText").textContent = Math.round(state.rev * RPM_SCALE);
   $("gearText").textContent = state.gear || "N";
   tickMod();
   const solo = state.slots.some((s) => s.solo);
@@ -634,7 +635,7 @@ $("synthSliders").innerHTML = SLIDERS.map(([key, label, min, max, step]) =>
   `<label class="row">${label}<input type="range" id="s_${key}" min="${min}" max="${max}" step="${step}"><output></output></label>`).join("");
 for (const [key] of SLIDERS) {
   $(`s_${key}`).oninput = (e) => { state.synth[key] = +e.target.value; showSlider(e.target); sendSynth(); };
-  $(`s_${key}`).onchange = () => { if (key === "redline") { matchMod(); if (state.bank) drawLayers(); else $("modText").textContent = modSummary(); } scheduleTune(); };
+  $(`s_${key}`).onchange = () => { scheduleTune(); };
 }
 $("response").append(...Object.entries(RESPONSES).map(([key, r]) => new Option(r.label, key)), new Option("Own WAV", "own"));
 $("layout").append(...Object.entries(LAYOUTS).map(([key, l]) => new Option(l.label, key)));

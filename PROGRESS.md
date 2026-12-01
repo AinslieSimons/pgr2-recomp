@@ -2,6 +2,31 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - audio: the engine synth in the game, every car pre-tuned (built; not heard)
+- Asked: port the sandbox's synth to C++ and put it in the game, tuned beforehand for every car (Windows not needed).
+  Recomp > Game > Engine Samples now Console / Full / **Synth** (setting engine_synth, off by default,
+  `PGR2_ENGINE_SYNTH=1`; Synth changes at once, Console / Full from the next race). `src/game/engine_synth*`;
+  main merged into the branch first (sdk c38f193), sdk change on branch engine-synth (sender_dry_level).
+- Learned (muted in-car replay, probes and an FX-in capture): engine bin 11 + n is car n's; only that car's engine
+  bank sends to it; some engine voices also play dry beside it; the RPM input (audio object +0x310, value +8) is the
+  engine's rpm / 10,000. The sandbox had taken revs 1.0 as each car's redline: its synth was off pitch (F355 about 3
+  semitones flat). Fixed; tone difference after tuning 3.7 -> 2.2 dB, and the pitch estimate's edge cases 41 -> 0.
+- C++ = JavaScript: parity.mjs, 13 engine types, differences over 200 dB under the signal (echo over 130 dB).
+  pretune.mjs tuned 103 cars (F360 and 966Turbo as their nearest) into engine_synth_cars.inc: balance numbers, no audio.
+  "default" and DLC cars keep the game's sound.
+- In game: synth after the console's effect (not through its clip), silent when the loops are, level followed from the
+  console's while on throttle; the loops' dry copy faded out. Costs inside the mixer's callback: about 55-75 us a car
+  a 256 frame block on this M4 Pro; DSOUND lock held up to 2.0 ms of 5.33 (0.4 without it, one run).
+- Evidence (Mac, muted): in-car replay and all five demos with the synth to their ends, 17 car set-ups all tuned, no
+  crash, fatal line or NaN; demos' synth level against the console's median -0.3 dB (10th-90th -2.6..+0.4). Capture:
+  dry gain 0 while the synth plays. Switching every 5 s (FLIP test): 22 switches a bin, steps and peaks near them no
+  larger than elsewhere, after fixing a loud start (level measured on empty pipes; now 150 ms unheard first). In-car
+  mix, last 110 s: -16.2 dBFS against -14.4 with the loops; samples at full scale 15 against 110.
+- Not checked: heard by anyone; the menu row on screen; pause, split screen, 8 cars, Smooth distortion with it, a
+  live race (replays only), Windows, smoke.sh. Known: tuned to the clean loops, so brighter and peakier than the
+  distorted engine heard before; the game's per loop low pass and EQ filters do not shape it; engine types are guesses.
+- Next: the user listens; tune to the distorted sound if it is too bright.
+
 ## 2026-11-30 - Street reverb no longer crashes the game at start (branch audio-player-engine)
 - With street_reverb = true in the settings file the game died 0.8 s after starting (SIGSEGV in R32(0x458964) on the
   reverb's thread, two macOS crash reports): the thread's first look, 250 ms in, came before the boot had mapped the
@@ -542,6 +567,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Recomp in PGR2's menu (Options > General Options, replacing Screen Center; 2026-11-01, was PC Settings): Windows to confirm
 - Achievements: draft set in ACHIEVEMENTS.md (64, 780 points); runtime built (RA-syntax conditions, pop-up, tab,
   achievements.toml); all 64 live (2026-10-21); the pop-up confirmed on Windows
+- Engine synth (2026-11-30, branch claude/engine-sound-study-adf84e, not in main): Engine Samples > Synth, off by
+  default; macOS muted replays only, not heard
 - System link: works headless (scripts/linktest.sh); Windows to try
 - CPU renderer: near-camera band fixed (2026-10-20)
 - Checks: scripts/smoke.sh before main; scripts/linktest.sh, savetest.sh, soak.sh

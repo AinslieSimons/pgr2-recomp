@@ -35,6 +35,7 @@
 
 #include "core/log.h"
 #include "cpu/x86_ops.h"
+#include "engine_synth.h"
 #include "kernel/kernel.h"
 
 namespace pgr2 {
@@ -207,6 +208,7 @@ X86_FUNC(sub_0011DAC0) {
     g_moving++;
     if (!pgr2::doppler && !LogOn()) {
         __imp__sub_0011DAC0(ctx, base);
+        pgr2::EngineSynthDoppler(src, float(X87_ST(0)));
         return;
     }
     const uint32_t m = R32(kManager), listener = m ? R32(m + kListener) : 0;
@@ -225,6 +227,7 @@ X86_FUNC(sub_0011DAC0) {
     const float ours = pgr2::doppler ? Finite(Strong(g, smooth)) : game;
     if (LogOn()) LogSource(src, "car", int(R32(src + kSourceCar)), g, k, game, ours, smooth, now);
     if (pgr2::doppler) x87_push(ctx, double(ours));
+    pgr2::EngineSynthDoppler(src, ours);
 }
 
 // float emitter::FixedDoppler(float k, listener): a sound at a fixed point, ret 8

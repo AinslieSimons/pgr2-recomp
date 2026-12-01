@@ -658,6 +658,11 @@ The disc has no particle or effect data (no file or string names smoke or partic
     word 0 g (a per-car constant 0x2DD2F1 to 0x40C878), words 1-5 biquad 1 (b0 from 0x400000 up with the engine: a peak
     that follows the engine, about +3.5 dB at 800 Hz to +6 dB at 220 Hz), words 6-10 biquad 2, fixed (0x400000
     0x807B8A 0x3FCA81 0x7F8475 0xC0357E: a high pass near DC).
+  - **[PGR2]** Engine bin 11 + n is car n's (the FX-in slot is the car's index; measured 2026-11-30, 6 cars), and only
+    that car's engine bank sends to it (turbo and other car sounds do not). Some of its voices also play dry to the
+    speakers. The car's audio object (update 0x11F460: +4 the car; inputs' values at +8 of the pointers at +0x310 RPM,
+    +0x33C THRO): **the RPM input is the engine's rpm / 10,000** (gearbox rad/s at 0x29DAB0 + car x 0x6990, times the
+    float at 0x27C410), the engine curves' revs axis.
   - **[PGR2]** The engines' way back to the speakers (traced 2026-11-28): one **FX-in buffer** per engine slot n
     (0x122CC0): DirectSoundCreateBuffer with flags 0x100000, no data or format, dwInputMixBin (DSBUFFERDESC +0x14)
     11 + n. Before it, IDirectSound_SetMixBinHeadroom(11 + n, 2). It gets 7 mix bins, speakers 0-5 and the reverb

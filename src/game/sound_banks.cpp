@@ -26,6 +26,7 @@
 #include <string>
 
 #include "core/log.h"
+#include "engine_synth.h"
 #include "cpu/x86_ops.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -113,6 +114,7 @@ X86_FUNC(sub_0011D670) {
             Write(object + kName, name);
         }
     }
+    if (caller == kCarLoopReturn) pgr2::EngineSynthCar(slot, name.c_str());  // the race's cars
     if (slot >= 0 && slot < 16) {
         LOGR("pgr2: sound: definition %s, car %d: type %u, count (0x2973A0) %u, 0x383814 %u", name.c_str(), slot,
              R32(0x39B31C + uint32_t(slot) * 0x2498), R32(0x2973A0), R32(0x383814));

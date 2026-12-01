@@ -42,7 +42,7 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
-    engine_distortion_smooth, street_reverb, full_engine_sound;
+    engine_distortion_smooth, street_reverb, full_engine_sound, engine_synth;
 extern uint32_t player_engine;
 extern uint32_t smoke_duration, smoke_density, doppler;
 extern uint32_t depth_of_field, dof_strength, motion_blur;
@@ -433,10 +433,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Off", u"Console", u"Smooth"}; },
      [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
      [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
-    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
-     [] { return Choices{u"Console", u"Full"}; },
-     [] { return uint32_t(full_engine_sound); },
-     [](uint32_t i) { full_engine_sound = i != 0; }},
+    {u"Engine Samples", u"Console or Full samples: from the next race. Synth: made live (experimental), at once.",
+     [] { return Choices{u"Console", u"Full", u"Synth"}; },
+     [] { return engine_synth ? 2u : uint32_t(full_engine_sound); },
+     [](uint32_t i) { full_engine_sound = i != 0, engine_synth = i == 2; }},
     {u"Your Engine", u"Your car's engine against the rest of the mix. Console is the game's own level.",
      [] { return Choices{u"Console", u"+3 dB", u"+6 dB", u"+9 dB"}; },
      [] { return Nearest(kPlayerEngine, player_engine); },

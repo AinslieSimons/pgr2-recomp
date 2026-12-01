@@ -3,6 +3,9 @@
 // against revs, at full throttle. It cannot give the synth detail it does not make.
 import { DetailedSynth } from "./synth2.js";
 
+// The curves' revs scale is the engine's rpm / 10,000: read from the game's live RPM input (2026-11-30), and the
+// loops' measured pitch agrees.
+export const RPM_SCALE = 10000;
 export const ANCHORS = [0.15, 0.35, 0.55, 0.75, 0.95]; // revs, on the curves' 0..1 scale
 export const BANDS = Array.from({ length: 16 }, (_, i) => 55 * (11000 / 55) ** (i / 15)); // Hz
 export const EQ_Q = 1.9;
@@ -97,8 +100,8 @@ export function gameBands(loops, rev) {
 
 export function renderSynth(rate, params, response, mix, rev, seconds = 0.8) {
   const synth = new DetailedSynth(rate);
-  synth.set({ ...params, rpm: rev * params.redline, throttle: 1 });
-  synth.rpm = rev * params.redline; synth.throttle = 1;
+  synth.set({ ...params, rpm: rev * RPM_SCALE, throttle: 1 });
+  synth.rpm = rev * RPM_SCALE; synth.throttle = 1;
   const warm = Math.round(rate * 0.3), length = warm + Math.round(rate * seconds);
   const exhaust = new Float32Array(length), direct = new Float32Array(length);
   synth.process(exhaust, direct);
