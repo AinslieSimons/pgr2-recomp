@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - Engine Samples merged into main (not pushed)
+- The user asked. Main (camera blur, engine cut-out watch; sdk 076344a) merged into the branch, both Display page rows
+  kept; the in-car recording muted on the merged build ran to its end, every car's full bank loaded, no failed read,
+  crash or fatal line. Main fast-forwarded and its Mac build made. The demos were not rerun after the merge.
+  scripts/smoke.sh cannot run on macOS.
+
 ## 2026-11-30 - audio: uncompressed engines for every car (Engine Samples; built, not heard)
 - Asked: before merging, uncompressed by default for all cars, with more memory if needed. Engine Samples: Full (the
   default) now covers every car in races, split screen, replays and demos; replaces the player-only rule below.
