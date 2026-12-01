@@ -1,50 +1,59 @@
 import { LAYOUTS, ASPIRATION, CARS } from "./engines.js";
 import { DEFAULTS } from "./synth.js";
+import { RESPONSES, makeResponse, normalise } from "./ir.js";
+import { BANDS, EQ_Q, interpolate, pitchAt, spectrum, tune, tuningAt, estimatePitch } from "./tune.js";
 
 const $ = (id) => document.getElementById(id);
+const GAME_GAIN = 0.35; // several loops add up: leave headroom
 const silent = new URLSearchParams(location.search).has("mute"); // for automated tests
 const SLIDERS = [
   ["redline", "Redline", 4000, 14000, 100], ["tone", "Brightness", 0, 1, 0.01], ["resonance", "Pipe ring", 0, 1, 0.01],
   ["growl", "Unevenness", 0, 1, 0.01], ["rough", "Roughness", 0, 1, 0.01], ["intake", "Intake noise", 0, 1, 0.01],
   ["pops", "Overrun pops", 0, 1, 0.01], ["boost", "Whine level", 0, 1, 0.01], ["transpose", "Pitch (semitones)", -24, 24, 0.5],
+  ["jitter", "Jitter*", 0, 1, 0.01], ["air", "Pulsing air*", 0, 1, 0.01], ["sharp", "Edge*", 0, 1, 0.01],
 ];
+const DETAILED_DEFAULTS = { ...DEFAULTS, jitter: 0.35, air: 0.35, sharp: 0.2 };
 const GEARS = [3.2, 2.2, 1.65, 1.32, 1.1, 0.94];
 
 const state = {
   car: null, slots: [], source: "game", synth: {}, rev: 0.13, throttle: 0, gear: 0, speed: 0,
-  auto: null, sweep: null, keys: new Set(), matched: 1,
+  auto: null, sweep: null, keys: new Set(), tuning: null, custom: null, loading: 0,
 };
 let audio = null;
-
-const interpolate = (points, x) => {
-  if (x <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i++) {
-    const [x1, y1] = points[i];
-    if (x <= x1) {
-      const [x0, y0] = points[i - 1];
-      return x1 === x0 ? y1 : y0 + (y1 - y0) * (x - x0) / (x1 - x0);
-    }
-  }
-  return points[points.length - 1][1];
-};
-// The pitch curve carries on past its two points, as a straight line (never below a tenth).
-const pitchAt = ([[x0, y0], [x1, y1]], x) => Math.max(0.1, y0 + (y1 - y0) * (x - x0) / (x1 - x0));
 
 async function startAudio() {
   if (audio) return audio.context.resume();
   const context = new AudioContext();
   await context.audioWorklet.addModule("worklet.js");
   const node = (gain = 1) => new GainNode(context, { gain });
-  const game = node(0.35), gameOut = node(), synthTrim = node(), synthOut = node(0);
+  const game = node(GAME_GAIN), gameOut = node(), synthTrim = node(), synthOut = node(0);
   const mix = node(), shaper = new WaveShaperNode(context, { oversample: "4x" });
   const analyser = new AnalyserNode(context, { fftSize: 8192, smoothingTimeConstant: 0.6 });
   const meters = [new AnalyserNode(context, { fftSize: 4096 }), new AnalyserNode(context, { fftSize: 4096 })];
-  const master = node(silent ? 0 : 0.5);
-  const engine = new AudioWorkletNode(context, "engine-synth", { numberOfInputs: 0, outputChannelCount: [1] });
+  const master = node(silent ? 0 : +$("master").value);
+  const engine = new AudioWorkletNode(context, "engine-synth", { numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [1, 1, 1] });
+  // detailed synth: exhaust -> (dry + impulse response), plus direct sounds -> equaliser -> level
+  const dry = node(), wet = node(0), convolver = new ConvolverNode(context, { disableNormalization: true });
+  const detailed = node();
+  engine.connect(dry, 0); engine.connect(convolver, 0); convolver.connect(wet);
+  dry.connect(detailed); wet.connect(detailed); engine.connect(detailed, 1);
+  const eq = BANDS.map((hz) => new BiquadFilterNode(context, { type: "peaking", frequency: hz, Q: 1, gain: 0 }));
+  eq.forEach((f) => (f.Q.value = EQ_Q));
+  const level = node();
+  eq.reduce((from, to) => from.connect(to), detailed).connect(level);
+  // a soft limit, so that tuning cannot clip: straight below 0.6, rounding off towards 1
+  const limit = new WaveShaperNode(context, { oversample: "2x" });
+  limit.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+    const x = i / 2048 - 1, a = Math.abs(x) * 2;
+    return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38));
+  });
+  const half = node(0.5);
+  level.connect(half); engine.connect(half, 2); half.connect(limit).connect(synthTrim);
   game.connect(meters[0]); game.connect(gameOut).connect(mix);
-  engine.connect(synthTrim); synthTrim.connect(meters[1]); synthTrim.connect(synthOut).connect(mix);
+  synthTrim.connect(meters[1]); synthTrim.connect(synthOut).connect(mix);
   mix.connect(shaper).connect(analyser).connect(master).connect(context.destination);
-  audio = { context, game, gameOut, synthTrim, synthOut, shaper, analyser, meters, master, engine, voices: [] };
+  audio = { context, game, gameOut, synthTrim, synthOut, shaper, analyser, meters, master, engine, dry, wet, convolver, eq, level, voices: [] };
+  setResponse();
   setClip(); setSource(state.source); sendSynth();
   await buildVoices();
   $("start").textContent = "Sound on";
@@ -72,6 +81,7 @@ async function buildVoices() {
   if (car !== state.car) return; // another car was picked while loading
   audio.voices.forEach((v) => v.source.stop());
   audio.voices = slots.map(makeVoice);
+  scheduleTune(true);
 }
 
 function replaceBuffer(index, buffer) {
@@ -79,6 +89,7 @@ function replaceBuffer(index, buffer) {
   if (!audio?.voices[index]) return;
   audio.voices[index].source.stop();
   audio.voices[index] = makeVoice(state.slots[index]);
+  scheduleTune();
 }
 
 function setClip() {
@@ -102,22 +113,97 @@ function setSource(source) {
   audio.synthOut.gain.setTargetAtTime(source === "game" ? 0 : 1, t, 0.02);
 }
 
+function synthParams() {
+  const layout = LAYOUTS[$("layout").value];
+  return {
+    ...state.synth, events: layout.events, pipe: layout.pipe, pulse: layout.pulse, lag: layout.lag || 0,
+    aspiration: $("aspiration").value,
+  };
+}
+
 function sendSynth() {
   if (!audio) return;
-  const layout = LAYOUTS[$("layout").value];
   audio.engine.port.postMessage({
-    ...state.synth, events: layout.events, pipe: layout.pipe, pulse: layout.pulse, lag: layout.lag || 0,
-    aspiration: $("aspiration").value, rpm: state.rev * state.synth.redline, throttle: state.throttle,
+    ...synthParams(), model: $("model").value, rpm: state.rev * state.synth.redline, throttle: state.throttle,
   });
+}
+
+const impulse = (rate) => {
+  if ($("response").value === "own" && state.custom) return state.custom;
+  return makeResponse($("response").value, rate, LAYOUTS[$("layout").value].pipe[0]);
+};
+
+function setResponse() {
+  if (!audio) return;
+  const h = impulse(audio.context.sampleRate), buffer = audio.context.createBuffer(1, h.length, audio.context.sampleRate);
+  buffer.copyToChannel(h, 0);
+  audio.convolver.buffer = buffer;
+  const mix = $("response").value === "none" ? 0 : +$("wet").value;
+  audio.dry.gain.value = 1 - mix; audio.wet.gain.value = mix;
+}
+
+// the car's loops with their spectra, as tuning wants them
+function loopData() {
+  return state.slots.filter((s) => s.buffer).map((s) => {
+    if (s.analysed !== s.buffer) { s.spectrum = spectrum(s.buffer.getChannelData(0), s.buffer.sampleRate); s.analysed = s.buffer; }
+    return s;
+  });
+}
+
+let tuneTimer = 0;
+function scheduleTune(newCar = false) {
+  clearTimeout(tuneTimer);
+  if (!audio) return;
+  if (!newCar && !$("retune").checked) {
+    if (state.tuning) $("tuneText").textContent = "The synth has changed since it was tuned. Press Tune now.";
+    return;
+  }
+  $("tuneText").textContent = "Tuning…";
+  tuneTimer = setTimeout(runTune, 120);
+}
+
+function runTune() {
+  if (!audio) return;
+  const loops = loopData();
+  if (!loops.length || loops.length !== state.slots.length) {
+    state.tuning = null;
+    $("tuneText").textContent = state.slots.length ? "Waiting for the loops." : "This car has no game loops to tune to.";
+    return;
+  }
+  const mix = $("response").value === "none" ? 0 : +$("wet").value;
+  const points = tune(audio.context.sampleRate, loops, synthParams(), impulse(audio.context.sampleRate), mix);
+  state.tuning = points.length ? points : null;
+  const mean = (key) => (points.reduce((a, p) => a + p[key], 0) / points.length).toFixed(1);
+  $("tuneText").textContent = points.length
+    ? `Tuned at ${points.length} rev points. Difference in tone balance from the game loops: ${mean("before")} dB before, `
+      + `${mean("after")} dB after at full strength (predicted). Lower is closer in tone only; it does not measure realism.`
+    : "Tuning found nothing to compare.";
+}
+
+async function matchPitch() {
+  await startAudio();
+  const loops = loopData();
+  if (!loops.length) return;
+  const layout = LAYOUTS[$("layout").value];
+  const found = estimatePitch(loops, layout.events.length * state.synth.redline / 120);
+  if (Math.abs(found.semitones) >= 4.5) { // the best fit is at the edge of the search: not a real match
+    $("pitchText").textContent = "No clear match for the pitch; left as it was. Set it by ear.";
+    return;
+  }
+  state.synth.transpose = Math.round(found.semitones * 2) / 2;
+  showSlider($("s_transpose"), state.synth.transpose);
+  $("pitchText").textContent = `Pitch set to ${state.synth.transpose} semitones. A rough estimate: check it by ear.`;
+  sendSynth(); scheduleTune();
 }
 
 function carPreset() {
   const [, layout, redline, aspiration] = CARS[state.car] ?? [state.car, "i4", 7000, "na"];
   $("layout").value = layout; $("aspiration").value = aspiration;
-  state.synth = Object.fromEntries(SLIDERS.map(([key]) => [key, DEFAULTS[key]]));
+  state.synth = Object.fromEntries(SLIDERS.map(([key]) => [key, DETAILED_DEFAULTS[key]]));
   state.synth.redline = redline;
   for (const [key] of SLIDERS) showSlider($(`s_${key}`), state.synth[key]);
-  sendSynth();
+  if ($("response").value !== "own") $("response").value = aspiration === "na" ? "sports" : "road";
+  setResponse(); sendSynth();
 }
 
 function showSlider(input, value) {
@@ -128,6 +214,8 @@ function showSlider(input, value) {
 
 async function pickCar(name) {
   state.car = name;
+  state.tuning = null;
+  $("pitchText").textContent = "";
   const car = await (await fetch(`api/car?name=${encodeURIComponent(name)}`)).json();
   if (name !== state.car) return;
   state.slots = car.slots.map((s) => ({ ...s, solo: false, custom: null, original: null, buffer: null }));
@@ -227,13 +315,13 @@ function tick() {
   });
   if (!audio) return;
   if (moved) sendSynth();
-  let trim = +$("synthLevel").value;
-  if ($("match").checked) {
-    const g = rms(audio.meters[0]), s = rms(audio.meters[1]) / Math.max(1e-6, audio.synthTrim.gain.value);
-    if (g > 0.003 && s > 0.003) state.matched += (Math.min(4, Math.max(0.1, g / s)) - state.matched) * Math.min(1, dt * 1.5);
-    trim *= state.matched;
-  }
-  audio.synthTrim.gain.setTargetAtTime(trim, audio.context.currentTime, 0.03);
+  const t = audio.context.currentTime;
+  const use = $("tuned").checked && state.tuning && $("model").value === "detailed";
+  const now_ = use ? tuningAt(state.tuning, state.rev) : null, strength = +$("strength").value;
+  audio.eq.forEach((f, i) => f.gain.setTargetAtTime(now_ ? now_.gains[i] * strength : 0, t, 0.04));
+  // the level follows the tuning whatever the strength, so that old and new compare at like loudness
+  audio.level.gain.setTargetAtTime(now_ ? GAME_GAIN * 10 ** (now_.level / 20) : 1, t, 0.04);
+  audio.synthTrim.gain.setTargetAtTime(+$("synthLevel").value, t, 0.03);
 }
 
 function draw() {
@@ -258,20 +346,46 @@ function draw() {
 // wiring
 $("synthSliders").innerHTML = SLIDERS.map(([key, label, min, max, step]) =>
   `<label class="row">${label}<input type="range" id="s_${key}" min="${min}" max="${max}" step="${step}"><output></output></label>`).join("");
-for (const [key] of SLIDERS) $(`s_${key}`).oninput = (e) => { state.synth[key] = +e.target.value; showSlider(e.target); sendSynth(); };
+for (const [key] of SLIDERS) {
+  $(`s_${key}`).oninput = (e) => { state.synth[key] = +e.target.value; showSlider(e.target); sendSynth(); };
+  $(`s_${key}`).onchange = () => scheduleTune();
+}
+$("response").append(...Object.entries(RESPONSES).map(([key, r]) => new Option(r.label, key)), new Option("Own WAV", "own"));
 $("layout").append(...Object.entries(LAYOUTS).map(([key, l]) => new Option(l.label, key)));
 $("aspiration").append(...Object.entries(ASPIRATION).map(([key, label]) => new Option(label, key)));
-$("layout").onchange = $("aspiration").onchange = sendSynth;
-$("resetSynth").onclick = carPreset;
+$("layout").onchange = () => { setResponse(); sendSynth(); scheduleTune(); };
+$("aspiration").onchange = () => { sendSynth(); scheduleTune(); };
+$("model").onchange = sendSynth;
+$("response").onchange = () => { setResponse(); scheduleTune(); };
+$("wet").oninput = (e) => { showSlider(e.target); setResponse(); };
+$("wet").onchange = () => scheduleTune();
+$("responseFile").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  await startAudio();
+  try {
+    const buffer = await audio.context.decodeAudioData(await file.arrayBuffer());
+    state.custom = normalise(buffer.getChannelData(0).slice(0, Math.round(buffer.sampleRate * 0.5)));
+    $("response").value = "own"; setResponse(); scheduleTune();
+  } catch (error) { alert(`Could not read that file: ${error.message}`); }
+};
+$("tune").onclick = async () => { await startAudio(); $("tuneText").textContent = "Tuning…"; setTimeout(runTune, 30); };
+$("matchPitch").onclick = matchPitch;
+$("strength").oninput = (e) => showSlider(e.target);
+$("resetSynth").onclick = () => { carPreset(); scheduleTune(); };
 $("copy").onclick = async () => {
-  const text = JSON.stringify({ car: state.car, layout: $("layout").value, aspiration: $("aspiration").value, ...state.synth });
+  const text = JSON.stringify({ car: state.car, model: $("model").value, layout: $("layout").value, aspiration: $("aspiration").value,
+    response: $("response").value, wet: +$("wet").value, tuned: $("tuned").checked, strength: +$("strength").value, ...state.synth });
   try { await navigator.clipboard.writeText(text); $("copied").textContent = "Copied."; }
   catch { $("copied").textContent = text; }
 };
 $("start").onclick = () => startAudio().catch((e) => alert(`Sound could not start: ${e.message}`));
 document.querySelectorAll("[data-source]").forEach((b) => (b.onclick = () => setSource(b.dataset.source)));
 const manual = () => { state.auto = state.sweep = null; state.gear = 0; state.speed = 0; marks(); };
-const marks = () => { $("auto").classList.toggle("on", state.auto !== null); $("sweep").classList.toggle("on", state.sweep !== null); };
+const marks = () => {
+  $("auto").classList.toggle("on", state.auto !== null); $("sweep").classList.toggle("on", state.sweep !== null);
+  showSlider($("revs"), state.rev); showSlider($("throttle"), state.throttle);
+};
 $("revs").oninput = (e) => { manual(); state.rev = +e.target.value; showSlider(e.target); sendSynth(); };
 $("throttle").oninput = (e) => { manual(); state.throttle = +e.target.value; showSlider(e.target); sendSynth(); };
 $("auto").onclick = async () => { const on = state.auto === null; manual(); await startAudio(); if (on) state.auto = 0; else { state.rev = 0.13; state.throttle = 0; sendSynth(); } marks(); };
@@ -293,7 +407,7 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => { state.keys.delete(e.code); if (e.code === "Space") e.preventDefault(); });
 addEventListener("blur", () => state.keys.clear());
 
-["revs", "throttle", "master", "synthLevel", "clip"].forEach((id) => showSlider($(id)));
+["revs", "throttle", "master", "synthLevel", "clip", "wet", "strength"].forEach((id) => showSlider($(id)));
 const names = await (await fetch("api/cars")).json();
 $("car").append(...names.map((n) => new Option(`${CARS[n]?.[0] ?? n}  [${n}]`, n)).sort((a, b) => a.text.localeCompare(b.text)));
 $("car").onchange = (e) => { e.target.blur(); pickCar(e.target.value); };
@@ -301,4 +415,4 @@ $("car").value = "F355";
 await pickCar("F355");
 setInterval(tick, 20);
 draw();
-window.sandbox = { state, audio: () => audio, startAudio, rms };
+window.sandbox = { state, audio: () => audio, startAudio, rms, runTune };

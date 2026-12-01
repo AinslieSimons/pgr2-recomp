@@ -21,6 +21,10 @@ STATIC = {
     "/synth.js": ("synth.js", "text/javascript"),
     "/worklet.js": ("worklet.js", "text/javascript"),
     "/engines.js": ("engines.js", "text/javascript"),
+    "/synth2.js": ("synth2.js", "text/javascript"),
+    "/engine-sim-audio.js": ("engine-sim-audio.js", "text/javascript"),
+    "/ir.js": ("ir.js", "text/javascript"),
+    "/tune.js": ("tune.js", "text/javascript"),
 }
 
 

@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - tools: sandbox synth v2, per-car tuning, Engine Simulator audio stages (not heard)
+- Asked: better synth (core, then tuning per car), and elements from Engine-Simulator/engine-sim-community-edition.
+  That repo has no source and no licence (the Windows app only; says it is not open source): nothing taken. Taken
+  from the original ange-yaghi/engine-sim (MIT, 85f7c3b, notice in `engine-sim-audio.js`): runner delay and 1/L^2,
+  jitter, multiplicative air noise, derivative mix, impulse response. Not its solver, engines or WAVs (no origin
+  for the WAVs found; none downloaded).
+- New default `synth2.js` (per-cylinder blow-down and runners, two-way collectors, firing variation, 2x rate, no
+  leveller), generated impulse responses or the user's WAV, `tune.js` (16-band EQ and level by revs against the
+  game loops). The old synth stays selectable. Pitch estimate is a manual button (41 of 101 at its search edge).
+- Evidence: check-detailed.mjs passes 13 engine types; tunecheck.mjs on 101 cars: tone difference 7.5 -> 3.7 dB
+  measured (2.7 with estimated pitch), no car worse; muted browser run: controls work, no console errors, tuned
+  level near the game loops'. Tone balance only; nobody has listened.
+
 ## 2026-11-30 - tools: engine sound sandbox (separate from the game; not heard)
 - Asked: a sandbox to try engine sounds on the game's cars, apart from the game code. `tools/engine-sandbox`
   (README there): `python3 tools/engine-sandbox/server.py`, then http://127.0.0.1:8765/. Nothing in the build uses it.

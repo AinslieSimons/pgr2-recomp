@@ -18,9 +18,29 @@ Then open <http://127.0.0.1:8765/> and press **Start sound**. Needs Python 3 and
   (probably with load or exhaust / engine volume) has not been worked out, so you can solo each set.
   "A to B with throttle" is only a guess. Revs 0..1 is the curves' own scale; that 1.0 equals the redline
   shown is an assumption.
-- **Synth:** `synth.js`, a small procedural engine written for this sandbox, using no samples: firing
-  pulses, one exhaust pipe per bank, a muffler, intake noise, turbo or supercharger whine, overrun pops.
-  It is not a physics simulation, and it is not the `enginesound` or `engine-sim` projects.
+- **Synth, detailed (default):** `synth2.js`, using no recorded engine sound. For each cylinder, gas pressure
+  escapes through the exhaust valve and the piston pushes out the rest; each has its own runner to a two-way
+  collector pipe. Firing time and strength vary, more at idle and off the throttle; unburnt-fuel pops go through
+  the pipes. It runs at twice the sample rate, with no automatic volume levelling. A generated impulse response
+  (`ir.js`: sports, open, road, none, or a WAV you load) follows. It is not a gas-dynamics simulation.
+- **Synth, basic:** the first version (`synth.js`), kept for comparison.
+
+**Tune to this car** (`tune.js`) renders the detailed synth at five rev points, compares its balance of low to
+high with the game loops there, and sets a 16-band equaliser and a level that follow the revs. Across the 101
+cars with loops (pitch left at 0), `tunecheck.mjs` measured the average tone difference falling from 7.5 to
+3.7 dB at full strength (2.7 dB with the estimated pitch applied). That measures tone balance only, **not
+realism**. It is matched at full throttle, with both loop sets. **Estimate pitch from loops** is rough: with the
+default engine settings, 41 of 101 cars gave a best fit at the edge of its search (the page then leaves the
+pitch alone), and the others are not verified.
+
+## Taken from Engine Simulator
+
+`engine-sim-audio.js` adapts audio-stage ideas from [engine-sim](https://github.com/ange-yaghi/engine-sim)
+(MIT, Copyright 2022 AngeTheGreat; the notice is in the file): per-cylinder pipe delay and 1/length² loudness,
+timing jitter, air noise that follows the pulses, a rate-of-change mix, then an impulse response. Its physics
+simulation, engine definitions and sound files are **not** used.
+[engine-sim-community-edition](https://github.com/Engine-Simulator/engine-sim-community-edition) is not used:
+it has no source code or licence, only the Windows app, and says it is not open source.
 
 Use **A** to switch between them at the same revs. The synth's pitch comes from the engine type and
 redline, so it may not match the game loops' pitch; move **Pitch (semitones)** to line them up.
@@ -45,8 +65,10 @@ disk. Don't commit or share anything saved from it.
 ## Check
 
 ```bash
-node tools/engine-sandbox/check.mjs
+node tools/engine-sandbox/check.mjs            # basic synth
+node tools/engine-sandbox/check-detailed.mjs   # detailed synth
+node tools/engine-sandbox/tunecheck.mjs        # tuning on every car; needs the server running
 ```
 
-Renders every engine type without a browser and checks level and firing pitch. Give it a folder (outside
-the repository, or under `.local/`) to also write a rev-up WAV per engine type.
+Give `check.mjs` a folder (outside the repository, or under `.local/`) to also write a rev-up WAV per engine type.
+`PITCH=1` makes `tunecheck.mjs` apply the estimated pitch.

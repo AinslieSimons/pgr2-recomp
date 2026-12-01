@@ -24,7 +24,7 @@
 </style>
 <h1>Engine sound sandbox</h1>
 <p class="note">Separate from the game. “Game loops” plays your disc's loops with the car's own pitch and volume curves.
-It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Synth” uses no samples.</p>
+It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Synth” plays no recorded engine sound; tuning only adjusts its tone and level to the game loops.</p>
 
 <section>
   <div class="bar">
@@ -52,22 +52,35 @@ It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Syn
 <div class="grid">
   <section>
     <h2>Synth engine</h2>
+    <label class="row">Model<select id="model"><option value="detailed">Detailed (new)</option><option value="basic">Basic (old)</option></select></label>
     <label class="row">Engine<select id="layout"></select></label>
     <label class="row">Aspiration<select id="aspiration"></select></label>
+    <label class="row">Exhaust echo<select id="response"></select></label>
+    <label class="row">Echo amount<input type="range" id="wet" min="0" max="1" step="0.01" value="0.7"><output></output></label>
+    <label class="row">Own echo WAV<input type="file" id="responseFile" accept=".wav,audio/wav"></label>
     <div id="synthSliders"></div>
+    <p class="note">* Controls for the audio stages adapted from Engine Simulator. Detailed model only.</p>
     <div class="bar"><button id="resetSynth">Reset to this car</button><button id="copy">Copy settings</button><span id="copied"></span></div>
+  </section>
+  <div><section>
+    <h2>Tune to this car</h2>
+    <label><input type="checkbox" id="tuned" checked> Use tuning from this car's game loops (detailed synth)</label>
+    <label class="row">Strength<input type="range" id="strength" min="0" max="1" step="0.01" value="0.8"><output></output></label>
+    <label><input type="checkbox" id="retune" checked> Tune again when the synth changes</label>
+    <div class="bar"><button id="tune">Tune now</button><button id="matchPitch">Estimate pitch from loops</button></div>
+    <p class="note" id="tuneText"></p>
+    <p class="note" id="pitchText"></p>
   </section>
   <section>
     <h2>Mix and effects</h2>
     <label class="row">Volume<input type="range" id="master" min="0" max="1" step="0.01" value="0.5"><output></output></label>
     <label class="row">Synth level<input type="range" id="synthLevel" min="0" max="2" step="0.01" value="1"><output></output></label>
-    <label><input type="checkbox" id="match" checked> Match the synth's loudness to the game loops</label>
     <label class="row">Game loop sets<select id="sets">
       <option value="both">Both sets together</option><option value="A">Set A only</option><option value="B">Set B only</option>
       <option value="throttle">A to B with throttle (a guess)</option></select></label>
     <label class="row">Clip distortion<input type="range" id="clip" min="1" max="8" step="0.1" value="1"><output></output></label>
     <p class="note">1 = off. A rough stand-in for the game's engine distortion, applied to both sources.</p>
-  </section>
+  </section></div>
 </div>
 
 <section>
