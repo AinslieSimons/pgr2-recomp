@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - Street reverb no longer crashes the game at start (branch audio-player-engine)
+- With street_reverb = true in the settings file the game died 0.8 s after starting (SIGSEGV in R32(0x458964) on the
+  reverb's thread, two macOS crash reports): the thread's first look, 250 ms in, came before the boot had mapped the
+  image. It now waits for GameInfo::loaded (StreetReverbLoaded). A muted start with Street on ran normally.
+
 ## 2026-11-30 - audio: Your Engine, the player's engine level (branch audio-player-engine, sdk engine-level)
 - The user asked for it (the player's engine a little quiet). Recomp > Game > Your Engine: Console / +3 dB (default) /
   +6 dB / +9 dB (setting player_engine, dB, `PGR2_PLAYER_ENGINE`; at once). Skip Intro moved to the Display page, as

@@ -24,6 +24,7 @@ extern bool water_area_cull;
 extern uint32_t baked_ao, smoke_duration, smoke_density, street_light_shadows, street_light_reach, doppler, player_engine;
 void InstallBakedAo();  // src/game/baked_ao.cpp
 void InstallStreetReverb();  // src/game/street_reverb.cpp
+void StreetReverbLoaded();   // src/game/street_reverb.cpp
 bool StreetReverbPoll(audio::Street& out);  // src/game/street_reverb.cpp
 const std::vector<app::MenuSection>* Menu();  // src/game/settings_entry.cpp
 std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.cpp
@@ -273,7 +274,7 @@ const app::GameInfo app::kGame = {
     .load = LoadOld,                      // reads more from the settings file's toml::table
     .save = nullptr,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot
-    .loaded = nullptr,                    // image in memory, before its entry point runs
+    .loaded = pgr2::StreetReverbLoaded,   // image in memory, before its entry point runs: the street reverb may read it
     .window = nullptr,                    // the game window is up
     .message = nullptr,                   // window messages first; true takes one
     .ui = nullptr,                        // ImGui drawing each frame

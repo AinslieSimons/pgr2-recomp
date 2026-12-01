@@ -162,6 +162,7 @@ std::mutex g_mu;
 audio::Street g_street;
 bool g_changed = false;
 FILE* g_log = nullptr;
+std::atomic<bool> g_loaded{false};  // the image is in the guest's memory (GameInfo::loaded)
 
 void Run() {
     using namespace std::chrono;
@@ -182,6 +183,9 @@ void Run() {
             }
             continue;
         }
+        // the guest's memory is mapped by the boot, after this starts: with Street on in the settings file, the first
+        // look came before it and crashed the game at start
+        if (!g_loaded.load(std::memory_order_acquire)) continue;
         const uint32_t m = R32(kManager), lis = m ? R32(m + kListener) : 0;
         if (!lis) continue;
         const float o[3] = {F(lis + kListenerPos), F(lis + kListenerPos + 4), F(lis + kListenerPos + 8)};
@@ -235,6 +239,9 @@ bool StreetReverbPoll(audio::Street& out) {
 }
 
 // from GameInfo::init (game code registers by an explicit call, never a static initializer: FINDINGS)
+// GameInfo::loaded: the guest's memory is there to read
+void StreetReverbLoaded() { g_loaded.store(true, std::memory_order_release); }
+
 void InstallStreetReverb() {
     if (const char* e = std::getenv("PGR2_STREET_LOG"); e && *e) {
         std::filesystem::path p = e;
