@@ -483,8 +483,12 @@ float MusicLevel() {
 static uint32_t RaceHz();
 static bool Race60();
 
+namespace pgr2 {
+void MotionTick();  // src/game/motion.cpp
+}
 X86_EXTERN_FUNC(__imp__sub_000D90F0);
 X86_FUNC(sub_000D90F0) {
+    pgr2::MotionTick();
     // above the console's 30, game time from the clock (the byte 0x2919AD picks that branch of the frame step, read
     // nowhere else, the one system link takes): a frame running late then takes more physics steps, where fixed time
     // would slow the whole race down with the frame rate. PGR2_FIXED_TIME=1 keeps the fixed time, as does recording or

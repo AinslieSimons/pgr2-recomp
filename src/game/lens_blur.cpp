@@ -27,6 +27,8 @@
 
 namespace pgr2 {
 extern uint32_t depth_of_field, dof_strength;  // src/common/game_info.cpp
+uint32_t MotionDebugMode();                    // src/game/motion.cpp
+void MotionSample(gpu::MotionSet& out);
 }
 
 namespace {
@@ -39,6 +41,7 @@ struct Range {
     float near = 0, far = 1, radius = 0;
 };
 Range g_ranges[kRanges];  // written before the tag that names them reaches a draw
+gpu::MotionSet g_motion[kRanges];  // and each one's frame's motion (only while it is shown, src/game/motion.cpp)
 uint32_t g_next = 0;
 
 float Arg(uint32_t addr) {
@@ -56,7 +59,7 @@ uint32_t Env(const char* name, uint32_t otherwise) {
 // stdcall in ecx 0x35B3F0: [4] near, [8] far, [12] which blend
 X86_EXTERN_FUNC(__imp__sub_0008C160);
 X86_FUNC(sub_0008C160) {
-    if (!pgr2::depth_of_field || !gpu::g_lens_blur_ready.load(std::memory_order_relaxed) ||
+    if ((!pgr2::depth_of_field && !pgr2::MotionDebugMode()) || !gpu::g_lens_blur_ready.load(std::memory_order_relaxed) ||
         kernel::R32(ctx.esp) != kCameraBlurReturn) {
         __imp__sub_0008C160(ctx, base);
         return;
@@ -72,6 +75,7 @@ X86_FUNC(sub_0008C160) {
     if (log && calls++ % 120 == 0) LOGR("pgr2: lens blur: sharp %.5f to %.5f of the far plane (%g %g, %d)", r.near, r.far, a, b, int(two_sided));
     const uint32_t n = g_next++ % kRanges;
     g_ranges[n] = r;
+    if (pgr2::MotionDebugMode()) pgr2::MotionSample(g_motion[n]);
     const uint32_t was = gpu::g_pass_tag;
     gpu::g_pass_tag = (was & ~kTagMask) | (n + 1) << kTagShift;
     __imp__sub_0008C160(ctx, base);
@@ -95,5 +99,6 @@ void LensDraw(const gpu::State& s, gpu::DrawAdjust& adjust) {
     adjust.lens = true;
     adjust.lens_near = r.near, adjust.lens_far = r.far, adjust.lens_radius = r.radius;
     adjust.lens_debug = debug;
+    if (const uint32_t motion = MotionDebugMode()) adjust.motion = &g_motion[tag - 1], adjust.motion_debug = motion;
 }
 }  // namespace pgr2

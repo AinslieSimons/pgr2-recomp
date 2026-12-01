@@ -2,6 +2,25 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-11-30 - motion blur stage 1: each pixel's motion, shown (branch motion-blur, main repo and sdk; no blur yet; not in main)
+- `src/game/motion.cpp`: at the camera's depth of field draw, the camera's view (+0xF0) and projection (+0x130, kept
+  for the last frame too: the TV cameras zoom while standing still) and each car's rows (+0x14) give a view to view
+  matrix for what stands still and one for each car (sdk `gpu::MotionSet`). A pixel is a car's where, taken from its
+  depth into the car's frame, it lies within 1.15 m across, -0.6 to 1.25 up, 2.8 along, but not below 0 and facing up
+  (the road under it; raising the box's floor alone left the road in). Over 8 m or 20 degrees in a frame is a cut:
+  no motion (the 14 logged in a two demo run were all 87 m or more, or a turn well past it).
+- `PGR2_MOTION_DEBUG` (in place of the lens blur): 1 colours (hue the way, strength the length), 2 cars tinted, 3 / 4
+  the last picture carried over against this one. `PGR2_MOTION_BOX="half_x low high half_z road"`, `PGR2_MOTION_LOG=1`.
+- Measured on 14 shots of the first two demos, 30 fps lock, mean luma difference of 255 (clipped at 64; HUD areas left
+  out): standing scenery 3.88 carried over, 8.83 as it was. Car pixels 4.93 carried over, 13.33 by the camera's motion
+  alone (8.04 as it was, in the other run): worse than not moving, since the cameras follow the cars.
+- Seen: cars whole in the 14 shots (mirrors, spoilers, wheels), no road with them; thin slivers under some bumpers
+  count as scenery. Followed cars come out nearly still, the scenery streaming past.
+- Not covered or not checked: views without the depth of field (the sample hangs on its draw), the other three demos,
+  night, a replay of the user's, cars close together or touching, walls or posts inside a box, wheel spin, smoke,
+  glass, reflections, shadows under cars, 60 fps, cost. depth_of_field 0 still samples when a debug view is on.
+- Next: stage 2, the blur (velocity, tile maximum, a depth aware gather; a shutter setting), after the depth of field.
+
 ## 2026-11-30 - replay blur as a camera lens (branch camera-dof, main repo and sdk; Metal; merged into main 2026-11-30)
 - The console's replay blur (0x17FF36 -> 0x8C160): the frame shrunk to 320x240 without looking at depth (0x8B7E0),
   blended back by the depth buffer. A sharp car's colour so gets into the background around it: a halo.
