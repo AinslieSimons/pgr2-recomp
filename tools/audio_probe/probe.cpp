@@ -6,6 +6,9 @@
 //   build/audio_probe --play [device id]  plays a noise burst on each of the device's channels in turn (the default
 //                                         output when no id is given), saying in the terminal which channel and which
 //                                         speaker the layout names for it. Noise, so a subwoofer (LFE) is heard too.
+//   build/audio_probe --queue [device id] plays a burst on each speaker of 5.1 the way the game will send it: an
+//                                         AudioQueue of 6 channels tagged L R C LFE Ls Rs (as SDL3 opens it), Core Audio
+//                                         mapping them onto the device by its configured speakers
 //   --seconds S  each burst's length (default 1.5)    --level dB  the burst's level (default -18 dBFS)
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -234,8 +237,77 @@ static int Play(AudioObjectID dev, double seconds, float level_db) {
     return 0;
 }
 
+// the game's path: an AudioQueue of 6 channels with the DVD_12 layout tag (L R C LFE Ls Rs), as SDL3's macOS output
+static void QueueFill(void* ref, AudioQueueRef q, AudioQueueBufferRef b) {
+    auto* t = static_cast<Tone*>(ref);
+    const int on = t->active.load();
+    const UInt32 frames = b->mAudioDataBytesCapacity / (4 * t->channels);
+    auto* out = static_cast<float*>(b->mAudioData);
+    std::memset(out, 0, b->mAudioDataBytesCapacity);
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    for (UInt32 i = 0; i < frames && on >= 0; i++) {
+        t->lp += (u(t->rng) - t->lp) * 0.5f;
+        out[i * t->channels + on] = t->lp * t->gain * 2;
+    }
+    b->mAudioDataByteSize = frames * 4 * t->channels;
+    AudioQueueEnqueueBuffer(q, b, 0, nullptr);
+}
+
+static int Queue(AudioObjectID dev, double seconds, float level_db) {
+    if (!dev) Get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, dev);
+    CFStringRef uid = nullptr, name = nullptr;
+    Get(dev, kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, uid);
+    Get(dev, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, name);
+    std::printf("AudioQueue, 6 channels tagged L R C LFE Ls Rs, on device %u \"%s\" (%u channels)\n", dev, CF(name).c_str(),
+                OutputChannels(dev));
+    if (name) CFRelease(name);
+    Tone tone;
+    tone.channels = 6;
+    tone.gain = std::pow(10.0f, level_db / 20.0f);
+    AudioStreamBasicDescription f{};
+    f.mSampleRate = 48000;
+    f.mFormatID = kAudioFormatLinearPCM;
+    f.mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked;
+    f.mChannelsPerFrame = 6;
+    f.mFramesPerPacket = 1;
+    f.mBitsPerChannel = 32;
+    f.mBytesPerFrame = f.mBytesPerPacket = 24;
+    AudioQueueRef q = nullptr;
+    OSStatus e = AudioQueueNewOutput(&f, QueueFill, &tone, nullptr, nullptr, 0, &q);
+    if (e != noErr) return std::printf("no queue (%d)\n", int(e)), 1;
+    if (uid) {
+        e = AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &uid, sizeof uid);
+        if (e != noErr) std::printf("cannot select the device (%d), on the default output\n", int(e));
+        CFRelease(uid);
+    }
+    AudioChannelLayout layout{};
+    layout.mChannelLayoutTag = kAudioChannelLayoutTag_DVD_12;
+    e = AudioQueueSetProperty(q, kAudioQueueProperty_ChannelLayout, &layout, sizeof layout);
+    if (e != noErr) std::printf("layout refused (%d)\n", int(e));
+    for (int i = 0; i < 3; i++) {
+        AudioQueueBufferRef b = nullptr;
+        AudioQueueAllocateBuffer(q, 1024 * 24, &b);
+        QueueFill(&tone, q, b);
+    }
+    if (AudioQueueStart(q, nullptr) != noErr) return std::printf("cannot start the queue\n"), 1;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    static const char* kNames[6] = {"front left", "front right", "centre", "LFE (subwoofer)", "surround left", "surround right"};
+    for (int c = 0; c < 6; c++) {
+        std::printf("  meant for: %-16s ... ", kNames[c]);
+        std::fflush(stdout);
+        tone.active = c;
+        std::this_thread::sleep_for(std::chrono::milliseconds(int(seconds * 1000)));
+        tone.active = -1;
+        std::printf("done\n");
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+    }
+    AudioQueueStop(q, true);
+    AudioQueueDispose(q, true);
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    bool play = false;
+    bool play = false, queue = false;
     AudioObjectID dev = 0;
     double seconds = 1.5;
     float level = -18;
@@ -244,15 +316,19 @@ int main(int argc, char** argv) {
         if (a == "--play") {
             play = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') dev = AudioObjectID(std::atoi(argv[++i]));
+        } else if (a == "--queue") {
+            queue = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') dev = AudioObjectID(std::atoi(argv[++i]));
         } else if (a == "--seconds" && i + 1 < argc) {
             seconds = std::atof(argv[++i]);
         } else if (a == "--level" && i + 1 < argc) {
             level = float(std::atof(argv[++i]));
         } else {
-            std::printf("usage: %s [--play [device id]] [--seconds S] [--level dB]\n", argv[0]);
+            std::printf("usage: %s [--play [device id] | --queue [device id]] [--seconds S] [--level dB]\n", argv[0]);
             return 1;
         }
     }
     List();
+    if (queue) return Queue(dev, seconds, level);
     return play ? Play(dev, seconds, level) : 0;
 }
