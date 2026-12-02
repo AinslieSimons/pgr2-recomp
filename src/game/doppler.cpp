@@ -201,6 +201,15 @@ void LogSource(uint32_t key, const char* what, int car, const Geometry& g, float
 
 }  // namespace
 
+// how far the listener (the camera) is from a source, metres: the engine synth's cabin and outside sound
+static float ListenerDistance(uint32_t src) {
+    const uint32_t m = R32(kManager), listener = m ? R32(m + kListener) : 0;
+    if (!listener) return 100.0f;
+    const Vec a = V(listener + kListenerPos), b = V(src + kSourcePos);
+    const float d = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+    return std::isfinite(d) ? d : 100.0f;
+}
+
 // float source::Doppler(float k): a moving source, ret 4
 X86_FUNC(sub_0011DAC0) {
     const uint32_t src = ctx.ecx;
@@ -208,7 +217,7 @@ X86_FUNC(sub_0011DAC0) {
     g_moving++;
     if (!pgr2::doppler && !LogOn()) {
         __imp__sub_0011DAC0(ctx, base);
-        pgr2::EngineSynthDoppler(src, float(X87_ST(0)));
+        pgr2::EngineSynthDoppler(src, float(X87_ST(0)), ListenerDistance(src));
         return;
     }
     const uint32_t m = R32(kManager), listener = m ? R32(m + kListener) : 0;
@@ -227,7 +236,7 @@ X86_FUNC(sub_0011DAC0) {
     const float ours = pgr2::doppler ? Finite(Strong(g, smooth)) : game;
     if (LogOn()) LogSource(src, "car", int(R32(src + kSourceCar)), g, k, game, ours, smooth, now);
     if (pgr2::doppler) x87_push(ctx, double(ours));
-    pgr2::EngineSynthDoppler(src, ours);
+    pgr2::EngineSynthDoppler(src, ours, ListenerDistance(src));
 }
 
 // float emitter::FixedDoppler(float k, listener): a sound at a fixed point, ret 8

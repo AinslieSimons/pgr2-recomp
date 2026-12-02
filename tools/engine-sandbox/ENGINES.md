@@ -30,7 +30,7 @@ flat6, boxer4, rotary, single.
 | Caterham7 Caterham 7 | 1.6-2.0 L i4 (Rover K, Duratec) | i4 8000 NA | medium | |
 | Cayenne Porsche Cayenne | Turbo 4.5 L twin-turbo V8 (S: NA) | v8cross 6500 turbo | medium | |
 | Civic Honda Civic Type R | K20A 2.0 L i4 VTEC | i4 8200 NA | high | |
-| ClioV6 Renault Clio V6 | 3.0 L 60 degree V6, redline about 6800 | v6 7500 NA | high | redline looks high |
+| ClioV6 Renault Clio V6 | 3.0 L 60 degree V6, redline about 6800-7200 | v6 7000 NA | high | fixed: redline 7000 |
 | Cobra AC / Shelby Cobra | 289 or 427 V8 | v8cross 6500 NA | high | |
 | Datsun_240Z Datsun 240Z | L24 2.4 L SOHC i6 | i6 7000 NA | high | |
 | Delta Lancia Delta Integrale | 2.0 L turbo i4 | i4 6500 turbo | high | |
@@ -43,10 +43,10 @@ flat6, boxer4, rotary, single.
 | F250 / F275 | Colombo 3.0 L / 3.3 L V12 | v12 7500-7600 NA | high | |
 | F355 Ferrari F355 | 3.5 L flat-plane V8 | v8flat 8500 NA | high | |
 | F360 / M / SP / ST | 3.6 L flat-plane V8 | v8flat 8700 NA | high | |
-| F40 Ferrari F40 | 2.9 L twin-turbo V8 | **v8flat** 7750 turbo | medium | **likely cross-plane**: Ferrari's V8s were cross-plane until the F355 |
-| GTO Ferrari 288 GTO | 2.9 L twin-turbo V8 | **v8flat** 7700 turbo | medium | **likely cross-plane**, as the F40 |
+| F40 Ferrari F40 | 2.9 L twin-turbo V8 | v8cross 7750 turbo | medium | fixed: cross-plane, as Ferrari's V8s were until the F355 |
+| GTO Ferrari 288 GTO | 2.8 L twin-turbo V8 | v8cross 7700 turbo | medium | fixed: cross-plane, as the F40 |
 | F50 Ferrari F50 | 4.7 L 65 degree V12 | v12 8500 NA | high | |
-| F512 Ferrari F512 M | 4.9 L **flat-12** | v12 7500 NA | high | **flat-12, the synth has no such layout** |
+| F512 Ferrari F512 M | 4.9 L flat-12 | flat12 7500 NA | high | fixed: a flat-12 layout |
 | F550 / F575 | 5.5 L / 5.75 L V12 | v12 7700 NA | high | |
 | Feroce | unknown | v8cross 7000 NA | low | |
 | FocusRS Ford Focus RS | 2.0 L Duratec turbo i4 | i4 6500 turbo | high | |
@@ -57,9 +57,9 @@ flat6, boxer4, rotary, single.
 | GT40_2002 Ford GT concept | 5.4 L supercharged V8 | v8cross 6500 sc | high | |
 | GTO_Twinturbo Mitsubishi GTO | 3.0 L twin-turbo V6 | v6 7000 turbo | high | |
 | GolfR32 VW Golf R32 | 3.2 L VR6 (a narrow 15 degree V6) | v6 6600 NA | high | VR6 has its own rasp |
-| Iceni Trident Iceni | 6.6 L Duramax **turbo diesel** V8 (about 4500 rpm) | v8cross 5500 NA | medium | diesel: low revs, clatter |
+| Iceni Trident Iceni | 6.6 L Duramax turbo diesel V8 (about 4500 rpm) | v8diesel 4500 turbo | medium | fixed: a diesel layout and style |
 | Integra Honda Integra Type R | B18C 1.8 L VTEC i4 | i4 8600 NA | high | |
-| KZ1 | 125 cc water-cooled **two-stroke** single, about 13-15k | single 13500 NA | medium | two-stroke has a rasp and a different exhaust |
+| KZ1 | 125 cc water-cooled two-stroke single, about 13-15k | single2t 13500 NA | medium | fixed: fires every revolution, short exhaust |
 | M12 Noble M12 | 2.5 L twin-turbo Duratec V6 | v6 6800 turbo | high | |
 | M3 BMW M3 (E46) | S54 3.2 L i6 | i6 8000 NA | high | |
 | ML55 Mercedes ML55 | 5.4 L V8 | v8cross 6000 NA | high | |
@@ -104,14 +104,11 @@ flat6, boxer4, rotary, single.
 | lancer Mitsubishi Lancer Evolution | 4G63 2.0 L turbo i4 | i4 7000 turbo | high | |
 | default | fallback | i4 7000 NA | | |
 
-## Worth changing, in order
+## Still to decide
 
-1. **F40 and 288 GTO**: v8flat to v8cross (the sound is a deeper rumble, not a scream).
-2. **F512 M**: a flat-12 layout (new; twelve firing events, two banks of six, an even rumble).
-3. **Iceni**: a diesel (low rev, clatter, turbo).
-4. **KZ1**: a two-stroke.
-5. **Clio V6**: redline 7500 to about 6800.
-6. **Bentley W12, VR6 (Golf R32 and TT V6)**: their own layouts if the sound is wrong.
-7. **S4, Mini, Elise, Exige, Spider, CC_VBS, Feroce**: need a decision on which car it is.
+- **Bentley W12, VR6 (Golf R32 and TT V6)**: their own layouts if the sound is wrong (v12 and v6 are close).
+- **S4, Mini, Elise, Exige, Spider, CC_VBS, Feroce**: which generation or car it is.
 
+Fixed and retuned (`node pretune.mjs`): F40, 288 GTO (cross-plane), F512 M (flat-12), Iceni (turbo diesel), KZ1 (two-stroke),
+Clio V6 (redline 7000).
 The game's files may say more (car names, power figures): that would settle the low-confidence rows.

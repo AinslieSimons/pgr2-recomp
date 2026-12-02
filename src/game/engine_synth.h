@@ -11,7 +11,7 @@ namespace pgr2 {
 // a car's engine sound was set up: its slot (the car's index, 0 to 7) and its definition's name (sound_banks.cpp)
 void EngineSynthCar(int32_t slot, const char* definition);
 // a moving source's Doppler factor, as the game is given it (doppler.cpp); only the cars' own sources are kept
-void EngineSynthDoppler(uint32_t source, float factor);
+void EngineSynthDoppler(uint32_t source, float factor, float distance = 100);
 // slot's engine bin before the console's effect (app::GameInfo::fx_source): replaced by the synth when it is on, so the
 // synth gets the distortion, the filters, the direct copy, the pan and the reverb that the loops get. Audio thread
 void EngineSynthSource(app::FxSource& bin);

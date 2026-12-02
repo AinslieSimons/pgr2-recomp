@@ -77,7 +77,7 @@ int64_t NowMs() {
 
 // what the game's thread writes and the audio thread reads
 struct Inputs {
-    std::atomic<float> rev{0}, throttle{0}, doppler{1};
+    std::atomic<float> rev{0}, throttle{0}, doppler{1}, distance{100};  // distance: the camera's from the car, metres
     std::atomic<int64_t> when{0};
     std::atomic<uint32_t> object{0};
 };
@@ -105,7 +105,10 @@ struct Slot {
     uint32_t age = 0;  // frames since it started
     double warm_orig = 0, warm_synth = 0;
     bool running = false;
+    float camera = 100;  // the camera's distance from the car, metres
+    float cabin = 0, cabin_lp = 0;  // 1 when the camera is in the car; the muffled exhaust's filter state
     float env_fast = 0, env_slow = 0;  // of the synth, to find its pops and barks (sounds that start suddenly)
+    double base_sat = 1;  // how hard Smooth distortion drives this car's engine
     double base_pops = 0.4, base_burble = 0, base_boost = 0.5, base_tone = 0.5;  // the car's, before the sliders
 };
 std::mutex g_mutex;
@@ -133,23 +136,25 @@ struct Style {
     const char* what;
     double rate, keep, pop, pops, burble;  // cut rate scale, firing left in a cut, pop size, pops and burble off the throttle
     double bark, edge, mech, valve, whine;  // intake bark, harshness under load, gear whine, valve gear, turbo/blower whine
+    double sat;  // how hard Smooth distortion drives the engine (a raw car's grit; a modern road car's is gentler)
 };
-constexpr Style kRacing{"racing: hard fuel cut, fast, loud bangs", 1.3, 0.05, 1.5, 0.9, 1.0, 1.0, 0.9, 1.0, 1.0, 1.0};
-constexpr Style kClassic{"classic: slow rough cut, open exhaust bangs", 0.7, 0.1, 1.3, 0.7, 0.8, 0.6, 0.5, 0.4, 0.8, 1.0};
-constexpr Style kSport{"sport: fast cut, sharp crack", 1.2, 0.1, 1.1, 0.6, 0.6, 0.8, 0.8, 0.6, 1.0, 1.0};
-constexpr Style kModern{"modern road: soft ignition cut, dull flutter", 0.85, 0.5, 0.4, 0.3, 0.25, 0.4, 0.4, 0.3, 0.4, 0.9};
-constexpr Style kTurbo{"turbo: bangs and flutter, anti lag", 1.0, 0.1, 1.2, 1.0, 1.1, 1.0, 0.7, 0.6, 0.7, 1.2};
-constexpr Style kKart{"kart: very fast raw cut, small cracks", 1.8, 0.2, 0.6, 0.4, 0.2, 0.6, 1.0, 0.2, 0.3, 1.0};
-constexpr Style kRotary{"rotary: buzzing fast cut, raspy cracks", 1.5, 0.15, 1.0, 0.8, 0.9, 0.8, 1.0, 0.5, 0.1, 1.0};
-constexpr Style kVtec{"high revving four: fast clean cut, sharp small cracks", 1.5, 0.15, 0.8, 0.4, 0.4, 0.9, 0.8, 0.6, 1.2, 1.0};
-constexpr Style kExotic{"exotic: fast smooth cut, clean loud crack, long burble", 1.25, 0.08, 1.2, 0.8, 1.0, 0.9, 0.8, 0.8, 0.9, 1.0};
-constexpr Style kMuscle{"V8 muscle: slow cut, deep thuds, heavy burble", 0.6, 0.1, 1.5, 0.9, 1.2, 0.5, 0.6, 0.3, 1.0, 1.0};
-constexpr Style kBoxer{"boxer: uneven cut, burbling pops", 0.9, 0.12, 1.0, 0.8, 1.0, 0.6, 0.6, 0.5, 0.7, 1.0};
+constexpr Style kRacing{"racing: hard fuel cut, fast, loud bangs", 1.3, 0.05, 1.5, 0.9, 1.0, 1.0, 0.9, 1.0, 1.0, 1.0, 1.4};
+constexpr Style kClassic{"classic: slow rough cut, open exhaust bangs", 0.7, 0.1, 1.3, 0.7, 0.8, 0.6, 0.5, 0.4, 0.8, 1.0, 1.1};
+constexpr Style kSport{"sport: fast cut, sharp crack", 1.2, 0.1, 1.1, 0.6, 0.6, 0.8, 0.8, 0.6, 1.0, 1.0, 1.2};
+constexpr Style kModern{"modern road: soft ignition cut, dull flutter", 0.85, 0.5, 0.4, 0.3, 0.25, 0.4, 0.4, 0.3, 0.4, 0.9, 0.7};
+constexpr Style kTurbo{"turbo: bangs and flutter, anti lag", 1.0, 0.1, 1.2, 1.0, 1.1, 1.0, 0.7, 0.6, 0.7, 1.2, 1.2};
+constexpr Style kKart{"kart: very fast raw cut, small cracks", 1.8, 0.2, 0.6, 0.4, 0.2, 0.6, 1.0, 0.2, 0.3, 1.0, 1.5};
+constexpr Style kRotary{"rotary: buzzing fast cut, raspy cracks", 1.5, 0.15, 1.0, 0.8, 0.9, 0.8, 1.0, 0.5, 0.1, 1.0, 1.3};
+constexpr Style kVtec{"high revving four: fast clean cut, sharp small cracks", 1.5, 0.15, 0.8, 0.4, 0.4, 0.9, 0.8, 0.6, 1.2, 1.0, 1.1};
+constexpr Style kExotic{"exotic: fast smooth cut, clean loud crack, long burble", 1.25, 0.08, 1.2, 0.8, 1.0, 0.9, 0.8, 0.8, 0.9, 1.0, 1.2};
+constexpr Style kMuscle{"V8 muscle: slow cut, deep thuds, heavy burble", 0.6, 0.1, 1.5, 0.9, 1.2, 0.5, 0.6, 0.3, 1.0, 1.0, 1.2};
+constexpr Style kBoxer{"boxer: uneven cut, burbling pops", 0.9, 0.12, 1.0, 0.8, 1.0, 0.6, 0.6, 0.5, 0.7, 1.0, 1.0};
+constexpr Style kDiesel{"turbo diesel: slow soft cut, clatter, no crackle", 0.6, 0.5, 0.3, 0.05, 0.1, 0.6, 0.5, 0.5, 2.0, 1.0, 1.0};
 const Style& StyleOf(const CarTuning& car) {
     static const std::pair<const char*, const Style*> kNamed[] = {
-        {"kz1", &kKart},
+        {"kz1", &kKart}, {"iceni", &kDiesel},
         {"gt1", &kRacing}, {"gt3", &kRacing}, {"s7r", &kRacing}, {"speed12", &kRacing}, {"caterham7", &kRacing},
-        {"cc_vbs", &kRacing}, {"feroce", &kRacing}, {"iceni", &kRacing}, {"f40", &kRacing}, {"stratos", &kRacing},
+        {"cc_vbs", &kRacing}, {"feroce", &kRacing}, {"f40", &kRacing}, {"stratos", &kRacing},
         {"rx7", &kRotary}, {"rx8", &kRotary},
         {"civic", &kVtec}, {"integra", &kVtec}, {"s2000", &kVtec}, {"exige", &kVtec}, {"elise", &kVtec}, {"nsx", &kVtec},
         {"cliov6", &kVtec},
@@ -210,6 +215,8 @@ float F(uint32_t address) {
 // one chunk of the synth with its impulse response and tuning, at its own pace
 void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
     // the player's sliders (percent), over the car's own character
+    // 1 inside the car (the cockpit, bonnet and bumper views, up to about 3 m), 0 from a chase camera (over 5 m)
+    s.cabin += (std::clamp((5.0f - s.camera) / 2.0f, 0.0f, 1.0f) - s.cabin) * 0.05f;
     s.engine.p.pops = s.base_pops * pgr2::synth_pops / 100.0;
     s.engine.p.burble = s.base_burble * pgr2::synth_pops / 100.0;
     s.engine.p.boost = s.base_boost * pgr2::synth_whine / 100.0;
@@ -223,8 +230,14 @@ void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
     s.level = std::pow(10.0, level_db / 20);
     float exhaust[kChunk], direct[kChunk];
     s.engine.process(exhaust, direct, frames);
+    // in the cabin the exhaust is muffled and further away, and the intake and the machinery are close: the same engine
+    // heard from inside. The level is followed from the loops afterwards, so only the balance and the tone change here
+    const double cabin = s.cabin, lp_a = 1 - std::exp(-2 * 3.14159265 * 1800.0 / kRate);
     for (uint32_t i = 0; i < frames; i++) {
-        double y = double(exhaust[i]) * (1 - kWet) + double(s.echo.run(exhaust[i])) * kWet + direct[i];
+        double pipe = double(exhaust[i]) * (1 - kWet) + double(s.echo.run(exhaust[i])) * kWet;
+        s.cabin_lp += float(lp_a * (pipe - s.cabin_lp));
+        pipe = (pipe + (s.cabin_lp - pipe) * 0.7 * cabin) * (1 - 0.35 * cabin);
+        double y = pipe + double(direct[i]) * (1 + 1.2 * cabin);
         for (Peak& f : s.eq) y = f.run(y);
         out[i] = float(y * (s.level_was + (s.level - s.level_was) * (i + 1) / double(frames)));
     }
@@ -307,6 +320,7 @@ void EngineSynthCar(int32_t slot, const char* definition) {
         p.flutter = boosted ? 1.0 : 0.0;
         p.cut_rate = style.rate, p.cut_keep = style.keep, p.cut_pop = style.pop;
         made->base_pops = style.pops;
+        made->base_sat = style.sat;
         made->base_burble = style.burble;
         made->base_boost = p.boost * style.whine * (car->aspiration == Aspiration::sc ? 1.3 : 1.0), made->base_tone = p.tone;
         made->echo.set(MakeResponse(car->response, kRate, layout.pipe[0]));
@@ -324,9 +338,9 @@ void EngineSynthCar(int32_t slot, const char* definition) {
          car ? ", limiter " : "", car ? StyleOf(*car).what : "");
 }
 
-void EngineSynthDoppler(uint32_t source, float factor) {
+void EngineSynthDoppler(uint32_t source, float factor, float distance) {
     for (Inputs& in : g_in)
-        if (in.object == source && factor > 0 && std::isfinite(factor)) in.doppler = factor;
+        if (in.object == source && factor > 0 && std::isfinite(factor)) in.doppler = factor, in.distance = distance;
 }
 
 bool EngineSynthPlaying(uint32_t slot) { return slot < kSlots && g_dry[slot] < 1.0f && NowMs() - g_dry_when[slot] < 100; }
@@ -349,6 +363,7 @@ void EngineSynthSource(app::FxSource& bin) {
     const auto start = std::chrono::steady_clock::now();
     float* x = bin.samples;
     const float rev = g_in[slot].rev, throttle = g_in[slot].throttle, doppler = g_in[slot].doppler;
+    s->camera = g_in[slot].distance;
     const int64_t when = g_in[slot].when;
     const bool fresh = when && NowMs() - when < kStaleMs && std::isfinite(rev) && std::isfinite(throttle);
     const float want = engine_synth && fresh ? 1.0f : 0.0f;
@@ -369,6 +384,7 @@ void EngineSynthSource(app::FxSource& bin) {
     beside.assign(frames, 0.0f);
     static std::vector<float> echo;  // the same, to the reverb alone: the sudden sounds, louder
     echo.assign(frames, 0.0f);
+    float most_sudden = 0;
     const float punch = 2.0f * pgr2::synth_echo / 100.0f;
     const bool smooth = engine_distortion && engine_distortion_smooth;
     // With Smooth, the bin already holds the loops saturated, which raises them many times over, while their direct
@@ -448,7 +464,7 @@ void EngineSynthSource(app::FxSource& bin) {
             for (uint32_t i = 0; i < n; i++) before += double(made[i]) * made[i];
             const double rms = std::sqrt(before / n);
             if (rms > 1e-6) {
-                const float drive = float(std::clamp(double(layer) / rms, 0.05, 20.0));
+                const float drive = float(std::clamp(double(layer) / rms * s->base_sat, 0.05, 20.0));
                 s->smooth_drive = s->smooth_drive > 0 ? s->smooth_drive + (drive - s->smooth_drive) * 0.2f : drive;
                 for (uint32_t i = 0; i < n; i++) made[i] *= s->smooth_drive;
                 FxSend(bin.effect, bin.state, bin.words, ~0u, made, n);
@@ -472,6 +488,7 @@ void EngineSynthSource(app::FxSource& bin) {
             s->env_fast += (a - s->env_fast) * 0.04f, s->env_slow += (a - s->env_slow) * 0.0007f;
             const float sudden = std::max(0.0f, s->env_fast - 1.5f * s->env_slow) / (s->env_fast + 1e-6f);
             echo[done + i] = beside[done + i] * sudden * punch;
+            most_sudden = std::max(most_sudden, sudden * s->mix);
             x[done + i] = x[done + i] * (1 - s->mix) + made[i] * s->mix;
         }
         if (LogOn()) {
@@ -483,6 +500,8 @@ void EngineSynthSource(app::FxSource& bin) {
     }
     bin.beside = beside.data();
     bin.beside_reverb = echo.data();
+    // the steady engine's own reverb ducks as a pop goes by, so the pop's echo stands out of it
+    bin.reverb_scale = 1.0f - std::clamp(0.6f * pgr2::synth_echo / 100.0f, 0.0f, 0.8f) * most_sudden;
     g_dry[slot] = 1.0f - s->mix;
     g_dry_when[slot] = NowMs();
     if (LogOn()) {

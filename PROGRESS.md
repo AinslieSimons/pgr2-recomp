@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: engines corrected and retuned; reverb ducking, tall-street tails, cabin sound, per-car grit (built; not heard)
+
+- Engines: F40 and 288 GTO cross-plane, F512 M flat-12 (new layout), Iceni a turbo diesel V8 (new layout and style), KZ1 a two-stroke (new layout: fires every revolution), Clio V6 redline 7000 (`engines.js`); all 103 cars retuned (`node pretune.mjs`, the .inc rewritten; parity passes). ENGINES.md updated.
+- Reverb: SDK `FxSource::reverb_scale` lets the synth duck the steady engine's own reverb under a pop (up to 0.6 x the Synth Pops Echo level); streets over 30 m high ring up to 2.4 s (was 1.6) and 4 dB louder at 70 m (`street_reverb.cpp`; shorter streets unchanged).
+- Cabin sound: the synth is told the camera's distance from the car (`doppler.cpp`: listener to source), and inside it (under about 3 m; 0 over 5 m, glided) mutes the exhaust (one pole 1800 Hz, 35% quieter) and brings up the intake and machinery (x2.2). The level still follows the loops, so only balance and tone change. Distances not measured in a race: if a view is wrong, the 5 m and 2 m in `Render`.
+- Per-car grit: each style's `sat` scales how hard Smooth distortion drives it (modern road 0.7 to kart 1.5); the Console hard clip is the game's own and is not changed.
+- Checked: muted five demo run, parity. Not heard.
+
 ## 2026-12-01 - audio: effects grouped by style, pops echo in the street, engine reference (built; not heard)
 
 - The style table (`StyleOf`) now also sets intake bark, harshness under load, gear whine, valve gear and whine (turbo or blower) per style; `Params::valve` is new. Supercharged cars' whine x1.3.
