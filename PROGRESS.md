@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: lift-off pops and burble much stronger (built; not heard)
+
+User heard no pops or crackles from the player's NSX or F355. Standalone lift-off from 7000 rpm: rms 0.017 plain against 0.0296 with pops, peaks 0.40 against 0.35: too weak and too rare to stand out. Lift-off pops now 2.5x the size and 2x as likely, burble bangs 2.6-4.0 (were 1.2-1.8) and 1.7x as likely, with the burble on (the limiter's pops unchanged). Now rms 0.045, peaks about 1.0. Plain path unchanged (parity). Not heard.
+
 ## 2026-12-01 - audio: four cars' engines decided by the game's 2003 date (built; not heard)
 
 User's rule: the model nearest the game's 2003 release, top of its range. S4 the B6 4.2 L V8 (redline 6800); Mini the Cooper S, a supercharged 1.6 L i4 (6800, sc); Elise 111R and Exige S2, the Toyota 2ZZ-GE (8500). `engines.js`, retuned (`node pretune.mjs`), ENGINES.md updated. Spider, CC_VBS and Feroce still unknown.

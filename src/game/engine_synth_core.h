@@ -245,12 +245,12 @@ public:
                         strength *= 1 + p.rough * g * (0.45 - 0.33 * load);
                         if (load < 0.1 && rev > 0.35) {  // closed throttle at speed: weak firings and pops
                             if (random_.next() < 0.3 * p.rough) strength *= 0.4;
-                            if (random_.next() < p.pops * 0.018) pop_ = 1.5 + 2.5 * random_.next();
+                            if (random_.next() < p.pops * 0.018 * (p.burble > 0 ? 2.0 : 1.0)) pop_ = (1.5 + 2.5 * random_.next()) * (p.burble > 0 ? 2.5 : 1.0);
                         }
                         if (p.limiter > 0 && cut_ > 0) strength *= p.cut_keep;  // the cut: the cylinder fires little or nothing
-                        if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.03 * hot_) {
-                            strength = std::max(strength, 1.2 + 0.6 * random_.next());  // unburnt fuel lights in the exhaust
-                            pop_ = std::max(pop_, 1.0 + 2.0 * random_.next());
+                        if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.05 * hot_) {
+                            strength = std::max(strength, 2.6 + 1.4 * random_.next());  // unburnt fuel lights in the exhaust
+                            pop_ = std::max(pop_, (1.0 + 2.0 * random_.next()) * 2.5);
                         }
                         c.pressure = std::max(0.03, strength);
                         c.next = true;
