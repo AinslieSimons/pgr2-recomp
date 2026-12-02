@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: effects grouped by style, pops echo in the street, engine reference (built; not heard)
+
+- The style table (`StyleOf`) now also sets intake bark, harshness under load, gear whine, valve gear and whine (turbo or blower) per style; `Params::valve` is new. Supercharged cars' whine x1.3.
+- The street answers pops: SDK `FxSource::beside_reverb` (reverb only, at the direct copy's send), and the synth finds its sudden sounds (fast level over 1.5x the slow level) and sends them there at 2x, so pops and barks echo off the facades more than the steady engine does. Setting Synth Pops Echo (Off, Half, Normal, Big; `synth_echo`). Not built: ducking the steady engine's reverb under a pop (needs a per-sound reverb gain), longer tails in tall streets (street_reverb.cpp constants).
+- `tools/engine-sandbox/ENGINES.md`: the real engine of each car against the synth's layout, redline and induction, with confidence; the mismatches to fix (F40 and 288 GTO cross-plane, F512 M flat-12, Iceni diesel, KZ1 two-stroke, Clio V6 redline).
+- Checked: a muted run of the five demos with the synth on: no traps or non-numbers, each car's style logged. Not heard.
+
 ## 2026-12-01 - audio: a more aggressive, more realistic synth (built; not heard)
 
 Core (`engine_synth_core.h`, new `Params`, all off by default so `node parity.mjs` still passes): a fuel cut at the redline (random 30-70 ms cuts, each with a pop of random size, then 20-60 ms of fuel back; not a steady cut), an intake bark when the throttle is thrown open, harsher exhaust under load (`edge`), gear whine and more valve gear noise (`mech`), burble (unburnt fuel banging after lifting off, scaled by how hot the engine was) and a fluttering turbo blow off. Standalone check: finite output; limiter 20 ms level range 0.02-0.07 (plain 0.06-0.08); lift-off level 0.023 against 0.018; direct level at a throttle slam 0.012 against 0.010.

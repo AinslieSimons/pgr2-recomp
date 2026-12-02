@@ -148,7 +148,7 @@ uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of th
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
-uint32_t synth_pops = 100, synth_whine = 100, synth_brightness = 100;  // the synth's character, percent (src/game/engine_synth.cpp)
+uint32_t synth_pops = 100, synth_whine = 100, synth_brightness = 100, synth_echo = 100;  // the synth's character, percent (src/game/engine_synth.cpp)
 bool engine_synth = false;        // every car's engine made by the synth, tuned to that car (src/game/engine_synth.cpp)
 uint32_t player_engine = 3;       // the player's engine, dB over the console's level, 0 to 12 (src/game/hooks.cpp PlayerEngineLevel)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
@@ -266,6 +266,8 @@ const app::GameInfo app::kGame = {
                  "100 by default: how much the synth crackles and bangs off the throttle, 0 none, up to 200; at once."},
                 {"synth_whine", nullptr, &pgr2::synth_whine, "Synth turbo and blower whine (%)",
                  "100 by default: the synth's turbo whine and supercharger, 0 none, up to 200; at once."},
+                {"synth_echo", nullptr, &pgr2::synth_echo, "Synth pops echo (%)",
+                 "100 by default: how much more the street's echo answers the synth's pops and barks than its steady engine; 0 none, up to 300; at once."},
                 {"synth_brightness", nullptr, &pgr2::synth_brightness, "Synth brightness (%)",
                  "100 by default: how bright the synth's exhaust is, 50 to 150; at once."},
                 {"player_engine", nullptr, &pgr2::player_engine, "Your engine (+dB)",

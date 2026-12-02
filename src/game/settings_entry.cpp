@@ -43,7 +43,7 @@ extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, bak
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
     engine_distortion_smooth, street_reverb, full_engine_sound, engine_synth;
-extern uint32_t player_engine, synth_pops, synth_whine, synth_brightness;
+extern uint32_t player_engine, synth_pops, synth_whine, synth_brightness, synth_echo;
 extern uint32_t smoke_duration, smoke_density, doppler;
 extern uint32_t depth_of_field, dof_strength, motion_blur;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
@@ -97,7 +97,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150}, kPlayerEngine = {0, 3, 6, 9}, kSynthLevel = {0, 50, 100, 200}, kSynthBright = {70, 100, 140},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150}, kPlayerEngine = {0, 3, 6, 9}, kSynthLevel = {0, 50, 100, 200}, kSynthEcho = {0, 50, 100, 200}, kSynthBright = {70, 100, 140},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -441,6 +441,10 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Off", u"Half", u"Normal", u"Double"}; },
      [] { return Nearest(kSynthLevel, synth_pops); },
      [](uint32_t i) { synth_pops = kSynthLevel[i]; }},
+    {u"Synth Pops Echo", u"Synth only: how much the street answers pops and barks.",
+     [] { return Choices{u"Off", u"Half", u"Normal", u"Big"}; },
+     [] { return Nearest(kSynthEcho, synth_echo); },
+     [](uint32_t i) { synth_echo = kSynthEcho[i]; }},
     {u"Synth Whine", u"Synth only: turbo whine and supercharger.",
      [] { return Choices{u"Off", u"Half", u"Normal", u"Double"}; },
      [] { return Nearest(kSynthLevel, synth_whine); },

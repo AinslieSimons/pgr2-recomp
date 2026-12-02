@@ -58,6 +58,7 @@ struct Params {
     double limiter = 0, bark = 0, edge = 0, mech = 0, burble = 0, flutter = 0;
     // the limiter's style: cuts per second scale, how much of the firing is left in a cut, the size of its pops
     double cut_rate = 1, cut_keep = 0.12, cut_pop = 1;
+    double valve = 1;  // valve gear's level when mech is on (a rotary has none, a pushrod V8 thumps)
     Aspiration aspiration = Aspiration::na;
 };
 
@@ -305,7 +306,7 @@ public:
                 if (p.mech > 0) {  // gears whining, and more of the valve gear
                     whine_ = std::fmod(whine_ + rpm_ / 60 * 3.7 / fast_, 1.0);
                     x += std::sin(2 * kPi * whine_) * p.mech * 0.006 * (0.2 + rev) * (0.5 + 0.5 * load);
-                    x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev) * p.mech;
+                    x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev) * p.valve;
                 }
 
                 if (p.aspiration == Aspiration::turbo) {
