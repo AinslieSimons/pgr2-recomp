@@ -125,6 +125,59 @@ const CarTuning* FindCar(std::string name) {
     return nullptr;
 }
 
+// how a car limits its revs and what it does with the throttle shut. A fuel cut leaves unburnt fuel to bang in the
+// exhaust; an ignition or throttle cut is a dull flutter; old cars and racers cut harder and louder, turbo cars add
+// the bangs of a wastegate and of anti lag
+struct Style {
+    const char* what;
+    double rate, keep, pop, pops, burble;  // cut rate scale, firing left in a cut, pop size, pops and burble off the throttle
+};
+constexpr Style kRacing{"racing: hard fuel cut, fast, loud bangs", 1.3, 0.05, 1.5, 0.9, 1.0};
+constexpr Style kClassic{"classic: slow rough cut, open exhaust bangs", 0.7, 0.1, 1.3, 0.7, 0.8};
+constexpr Style kSport{"sport: fast cut, sharp crack", 1.2, 0.1, 1.1, 0.6, 0.6};
+constexpr Style kModern{"modern road: soft ignition cut, dull flutter", 0.85, 0.5, 0.4, 0.3, 0.25};
+constexpr Style kTurbo{"turbo: bangs and flutter, anti lag", 1.0, 0.1, 1.2, 1.0, 1.1};
+constexpr Style kKart{"kart: very fast raw cut, small cracks", 1.8, 0.2, 0.6, 0.4, 0.2};
+constexpr Style kRotary{"rotary: buzzing fast cut, raspy cracks", 1.5, 0.15, 1.0, 0.8, 0.9};
+constexpr Style kVtec{"high revving four: fast clean cut, sharp small cracks", 1.5, 0.15, 0.8, 0.4, 0.4};
+constexpr Style kExotic{"exotic: fast smooth cut, clean loud crack, long burble", 1.25, 0.08, 1.2, 0.8, 1.0};
+constexpr Style kMuscle{"V8 muscle: slow cut, deep thuds, heavy burble", 0.6, 0.1, 1.5, 0.9, 1.2};
+constexpr Style kBoxer{"boxer: uneven cut, burbling pops", 0.9, 0.12, 1.0, 0.8, 1.0};
+const Style& StyleOf(const CarTuning& car) {
+    static const std::pair<const char*, const Style*> kNamed[] = {
+        {"kz1", &kKart},
+        {"gt1", &kRacing}, {"gt3", &kRacing}, {"s7r", &kRacing}, {"speed12", &kRacing}, {"caterham7", &kRacing},
+        {"cc_vbs", &kRacing}, {"feroce", &kRacing}, {"iceni", &kRacing}, {"f40", &kRacing}, {"stratos", &kRacing},
+        {"rx7", &kRotary}, {"rx8", &kRotary},
+        {"civic", &kVtec}, {"integra", &kVtec}, {"s2000", &kVtec}, {"exige", &kVtec}, {"elise", &kVtec}, {"nsx", &kVtec},
+        {"cliov6", &kVtec},
+        {"zonda", &kExotic}, {"enzo", &kExotic}, {"f50", &kExotic}, {"f355", &kExotic}, {"f360", &kExotic},
+        {"f360m", &kExotic}, {"f360sp", &kExotic}, {"f360st", &kExotic}, {"f550", &kExotic}, {"f575", &kExotic},
+        {"carreragt", &kExotic}, {"vanquish", &kExotic}, {"f246", &kExotic}, {"f275", &kExotic}, {"f250", &kExotic},
+        {"340", &kExotic}, {"f512", &kExotic},
+        {"cobra", &kMuscle}, {"mustang", &kMuscle}, {"mustang1970", &kMuscle}, {"camero", &kMuscle}, {"cameroz28", &kMuscle},
+        {"stingray", &kMuscle}, {"z06", &kMuscle}, {"transam", &kMuscle}, {"viper", &kMuscle}, {"vipergts", &kMuscle},
+        {"gt40", &kMuscle}, {"ssr", &kMuscle}, {"aero8", &kMuscle}, {"svt_lightning", &kMuscle}, {"gt40_2002", &kMuscle},
+        {"911", &kBoxer}, {"966", &kBoxer}, {"550", &kBoxer}, {"beetle", &kBoxer}, {"boxster", &kBoxer},
+        {"2000gt", &kClassic}, {"300sl", &kClassic}, {"e_type", &kClassic}, {"datsun_240z", &kClassic}, {"esprit", &kClassic},
+        {"gto", &kClassic}, {"tamora", &kSport}, {"tuscan", &kSport}, {"m3", &kSport}, {"z4", &kModern},
+        {"bentleygt", &kModern}, {"cayenne", &kModern}, {"ml55", &kModern}, {"x5", &kModern}, {"xc90", &kModern},
+        {"sc430", &kModern}, {"sl55", &kModern}, {"xlr", &kModern}, {"xkr", &kModern}, {"clk", &kModern},
+        {"golfr32", &kModern}, {"ttv6", &kModern}, {"tt", &kModern}, {"mini", &kModern}, {"spider", &kModern},
+        {"default", &kModern}, {"mazda_roadster", &kModern}, {"mr2_s", &kModern}, {"vx220", &kModern}, {"350z", &kModern},
+        {"s4", &kModern}, {"rs6", &kModern},
+        {"skyline", &kTurbo}, {"supra", &kTurbo}, {"lancer", &kTurbo}, {"wrx", &kTurbo}, {"focusrs", &kTurbo},
+        {"seat_leon", &kTurbo}, {"gto_twinturbo", &kTurbo}, {"959", &kTurbo}, {"966turbo", &kTurbo}, {"996turbo", &kTurbo},
+        {"gt2", &kTurbo}, {"vx220turbo", &kTurbo}, {"delta", &kTurbo}, {"m12", &kTurbo}, {"xj220", &kTurbo},
+    };
+    for (const auto& [name, style] : kNamed)
+        if (!std::strcmp(name, car.name)) return *style;
+    // any other: by what it is
+    if (car.aspiration == Aspiration::turbo) return kTurbo;
+    if (car.redline >= 7500) return kSport;
+    return kModern;
+}
+
 int LogLevel() {
     static const int level = [] {
         const char* e = std::getenv("PGR2_ENGINE_SYNTH_LOG");
@@ -247,9 +300,11 @@ void EngineSynthCar(int32_t slot, const char* definition) {
         p.rough = std::clamp((layout.cylinders >= 8 ? 0.42 : layout.cylinders <= 4 ? 0.3 : 0.36) + 0.12 * own, 0.15, 0.6);
         p.growl = std::clamp((high ? 0.35 : 0.6) + 0.2 * own, 0.1, 0.9);
         p.sharp = high ? 0.3 : 0.2;
+        const Style& style = StyleOf(*car);
         p.limiter = 1, p.bark = boosted ? 1.0 : 0.7, p.edge = 0.7, p.mech = 0.7, p.flutter = boosted ? 1.0 : 0.0;
-        made->base_pops = boosted ? 0.9 : 0.5;
-        made->base_burble = boosted ? 1.0 : 0.6;
+        p.cut_rate = style.rate, p.cut_keep = style.keep, p.cut_pop = style.pop;
+        made->base_pops = style.pops;
+        made->base_burble = style.burble;
         made->base_boost = p.boost, made->base_tone = p.tone;
         made->echo.set(MakeResponse(car->response, kRate, layout.pipe[0]));
     }
@@ -262,7 +317,8 @@ void EngineSynthCar(int32_t slot, const char* definition) {
         g_dry[slot] = 1.0f;
     }
     g_in[slot].when = 0;  // this car's own inputs, once they come
-    LOGR("pgr2: engine synth: car %d %s: %s", slot, definition, car ? car->name : "no tuning, the game's own sound");
+    LOGR("pgr2: engine synth: car %d %s: %s%s%s", slot, definition, car ? car->name : "no tuning, the game's own sound",
+         car ? ", limiter " : "", car ? StyleOf(*car).what : "");
 }
 
 void EngineSynthDoppler(uint32_t source, float factor) {

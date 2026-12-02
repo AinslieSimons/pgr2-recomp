@@ -56,6 +56,8 @@ struct Params {
     // throttle is thrown open, harsher under load, gear and valve gear noise, unburnt fuel banging in the exhaust
     // after lifting off, and a turbo's blow off fluttering
     double limiter = 0, bark = 0, edge = 0, mech = 0, burble = 0, flutter = 0;
+    // the limiter's style: cuts per second scale, how much of the firing is left in a cut, the size of its pops
+    double cut_rate = 1, cut_keep = 0.12, cut_pop = 1;
     Aspiration aspiration = Aspiration::na;
 };
 
@@ -211,12 +213,12 @@ public:
                 const double rev = std::min(1.2, rpm_ / p.redline), load = throttle_;
                 if (p.limiter > 0) {  // at the redline with the throttle open, the fuel is cut in bursts
                     if (cut_ > 0) {
-                        if (--cut_ <= 0) gap_ = (0.02 + 0.04 * random_.next()) * fast_;  // fuel back for a moment
+                        if (--cut_ <= 0) gap_ = (0.02 + 0.04 * random_.next()) / p.cut_rate * fast_;  // fuel back for a moment
                     } else if (gap_ > 0) {
                         gap_--;
                     } else if (rev > 0.985 && load > 0.6) {  // cut again, for a different time and with a different pop
-                        cut_ = (0.03 + 0.04 * random_.next()) * fast_;
-                        pop_ = std::max(pop_, 0.9 + 0.7 * random_.next());
+                        cut_ = (0.03 + 0.04 * random_.next()) / p.cut_rate * fast_;
+                        pop_ = std::max(pop_, (0.9 + 0.7 * random_.next()) * p.cut_pop);
                     }
                 }
                 if (p.burble > 0) hot_ += (load * rev - hot_) * (load * rev > hot_ ? 0.0002 : 0.00004);
@@ -244,7 +246,7 @@ public:
                             if (random_.next() < 0.3 * p.rough) strength *= 0.4;
                             if (random_.next() < p.pops * 0.018) pop_ = 1.5 + 2.5 * random_.next();
                         }
-                        if (p.limiter > 0 && cut_ > 0) strength *= 0.12;  // the fuel cut: the cylinder fires almost nothing
+                        if (p.limiter > 0 && cut_ > 0) strength *= p.cut_keep;  // the cut: the cylinder fires little or nothing
                         if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.03 * hot_) {
                             strength = std::max(strength, 1.2 + 0.6 * random_.next());  // unburnt fuel lights in the exhaust
                             pop_ = std::max(pop_, 1.0 + 2.0 * random_.next());
