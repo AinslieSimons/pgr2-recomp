@@ -24,6 +24,7 @@
 // A car with no tuning (the disc's "default", DLC cars), a bin with no
 // fresh inputs, and every bin with the setting off keep the game's own sound.
 // PGR2_ENGINE_SYNTH_LOG=1: every 5 s each live slot's revs, throttle, levels, gain and the time its blocks took.
+// PGR2_ENGINE_SYNTH_LOG=2: also a line a block for car 0 (revs, throttle, the loops' and the synth's levels, gain, gate, mix).
 // PGR2_ENGINE_SYNTH_FLIP=N (testing): the setting turned on and off every N seconds, to try the change in play.
 #include "engine_synth.h"
 
@@ -122,6 +123,13 @@ const CarTuning* FindCar(std::string name) {
     return nullptr;
 }
 
+int LogLevel() {
+    static const int level = [] {
+        const char* e = std::getenv("PGR2_ENGINE_SYNTH_LOG");
+        return e ? std::atoi(e) : 0;
+    }();
+    return level;
+}
 bool LogOn() {
     static const bool on = [] {
         const char* e = std::getenv("PGR2_ENGINE_SYNTH_LOG");
@@ -317,8 +325,12 @@ void EngineSynthSource(app::FxSource& bin) {
                 s->heard_synth = std::max(synth, 1e-10);
                 s->heard_orig = s->heard_synth * s->gain * s->gain;
             }
-        } else if (heard && throttle > 0.7f) {
-            const double a = 1.0 - std::exp(-double(n) / (0.5 * kRate));
+        } else if (heard && (throttle > 0.7f || loops > 2.0 * synth * s->gain * s->gain)) {
+            // Under throttle, the level follows the loops slowly. Off the throttle it holds, so that lifting off is as
+            // quiet as the synth makes it, unless the game's loops are far louder than that (the throttle read has
+            // dropped out while the car is still sounding), when it follows them up quickly rather than cutting out
+            const bool louder = throttle <= 0.7f;
+            const double a = 1.0 - std::exp(-double(n) / ((louder ? 0.15 : 0.5) * kRate));
             s->heard_orig += a * (loops - s->heard_orig);
             s->heard_synth += a * (synth - s->heard_synth);
             s->gain = std::clamp(std::sqrt(s->heard_orig / s->heard_synth), 0.0005, 24.0);
@@ -333,6 +345,9 @@ void EngineSynthSource(app::FxSource& bin) {
             made[i] = SoftLimit(float(made[i] * gain) / kCeiling) * kCeiling * s->gate;
             finite &= std::isfinite(made[i]);
         }
+        if (LogLevel() >= 2 && slot == 0)
+            LOGR("pgr2: engine synth block: t %lld car 0 rev %.3f thr %.2f open %.2f loops %.5f synth %.5f gain %.3f gate %.3f mix %.3f target %.0f age %u",
+                 (long long)NowMs(), rev, throttle, open, std::sqrt(loops), std::sqrt(synth), s->gain, s->gate, s->mix, target, s->age);
         if (!finite) {  // never expected: drop the car back to the game's sound and say so
             LOGR_FIRST(4, "pgr2: engine synth: car %u made a value that is not a number: the game's own sound again", slot);
             g_slot[slot].reset();

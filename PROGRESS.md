@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: synth level follows loud loops off the throttle (built; not heard, replay not usable)
+
+User report: the engine sound cut out after unpausing. A muted replay with `PGR2_ENGINE_SYNTH_LOG=2` (per-block gain, mix, loops, synth) showed no mix drop to zero, but at about 247-249 s the game's loops stayed loud (0.65-0.83) while the synth's throttle read 0, so the synth fell to its lift-off level (post-effect about 0.012 against 0.2 before). The level followed the loops only with throttle over 0.7.
+Fix (`engine_synth.cpp`): off the throttle, the level also follows the loops, quickly (tau 0.15 s), whenever they are over twice what the synth predicts. Under throttle it is as before (tau 0.5 s). Also seen: the first level after a restart is measured while the loops fade in (7.0 and 5.9 at idle, 1.1 under throttle), not changed.
+Not verified: later replays ended after 8 s and 108 s (window closed), so the fix is untested in a replay. Next: the user listens, including after unpausing.
+
 ## 2026-12-01 - audio: the synth goes through the sample engines' effects (built; this version not heard)
 - The user played an 8 car race on the first version (their saves and settings copied: Smooth distortion, Your Engine
   +9 dB, Street reverb): the other cars sounded good, their own a little quiet, the turbo whine a little synthetic;
