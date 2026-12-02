@@ -13,7 +13,7 @@ void InstallDrawFilter();  // src/game/draw_filter.cpp
 namespace pgr2 {
 extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting,
     flags_always_wave, engine_distortion, engine_distortion_smooth, street_reverb,
-    full_engine_sound, engine_synth;
+    full_engine_sound, engine_synth, engine_extras;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -102,6 +102,7 @@ void Init() {
     if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0', pgr2::engine_distortion_smooth = *e == '2';
     if (const char* e = std::getenv("PGR2_FULL_ENGINE"); e) pgr2::full_engine_sound = *e != '0';
     if (const char* e = std::getenv("PGR2_ENGINE_SYNTH"); e) pgr2::engine_synth = *e != '0';
+    if (const char* e = std::getenv("PGR2_ENGINE_EXTRAS"); e) pgr2::engine_extras = *e != '0';
     if (const char* e = std::getenv("PGR2_PLAYER_ENGINE"); e) pgr2::player_engine = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
@@ -149,6 +150,7 @@ uint32_t doppler = 100;           // Doppler, percent of real Doppler for the ca
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
 uint32_t synth_pops = 100, synth_whine = 100, synth_brightness = 100, synth_echo = 100;  // the synth's character, percent (src/game/engine_synth.cpp)
+bool engine_extras = false;       // the recorded loops with the synth's pops, burble, limiter, bark and blow off over them
 bool engine_synth = false;        // every car's engine made by the synth, tuned to that car (src/game/engine_synth.cpp)
 uint32_t player_engine = 3;       // the player's engine, dB over the console's level, 0 to 12 (src/game/hooks.cpp PlayerEngineLevel)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
@@ -262,6 +264,8 @@ const app::GameInfo app::kGame = {
                  "On by default: every car's engine from its uncompressed sounds (the console only yours, in races of up to 4 cars; about 1.1 MB more memory a car); off as the console; from the next race."},
                 {"engine_synth", &pgr2::engine_synth, nullptr, "Synth engines",
                  "Off by default: on, every car's engine is made live by a synthesiser tuned to that car, in place of its recorded loops; experimental; at once."},
+                {"engine_extras", &pgr2::engine_extras, nullptr, "Synth extras over the samples",
+                 "Off by default: on (with the synth off), the engine stays the recorded loops, with the synth's pops, burble, limiter, bark and turbo blow off over them; at once."},
                 {"synth_pops", nullptr, &pgr2::synth_pops, "Synth pops and burble (%)",
                  "100 by default: how much the synth crackles and bangs off the throttle, 0 none, up to 200; at once."},
                 {"synth_whine", nullptr, &pgr2::synth_whine, "Synth turbo and blower whine (%)",

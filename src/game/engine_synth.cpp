@@ -43,7 +43,7 @@
 #include "kernel/kernel.h"
 
 namespace pgr2 {
-extern bool engine_synth, engine_distortion, engine_distortion_smooth;  // src/common/game_info.cpp
+extern bool engine_synth, engine_extras, engine_distortion, engine_distortion_smooth;  // src/common/game_info.cpp
 extern uint32_t synth_pops, synth_whine, synth_brightness, synth_echo;
 }
 
@@ -104,7 +104,7 @@ struct Slot {
     float unsaturated = 0;  // the loops' level before Smooth's saturation over their level in the bin; 0 not yet known
     uint32_t age = 0;  // frames since it started
     double warm_orig = 0, warm_synth = 0;
-    bool running = false;
+    bool running = false, extras_mode = false;
     float camera = 100;  // the camera's distance from the car, metres
     float cabin = 0, cabin_lp = 0;  // 1 when the camera is in the car; the muffled exhaust's filter state
     float env_fast = 0, env_slow = 0;  // of the synth, to find its pops and barks (sounds that start suddenly)
@@ -354,7 +354,7 @@ void EngineSynthAfterEffect(uint32_t slot, float* x, uint32_t frames) {
 void EngineSynthSource(app::FxSource& bin) {
     // effect n works bin 11 + n, car n's
     const uint32_t slot = bin.bin - 11, frames = bin.frames;
-    if (slot >= kSlots || bin.effect != slot || !g_have[slot] || (!engine_synth && !(g_dry[slot] < 1.0f))) return;
+    if (slot >= kSlots || bin.effect != slot || !g_have[slot] || (!engine_synth && !engine_extras && !(g_dry[slot] < 1.0f))) return;
     float layer = 0, total = 0;
     SmoothLayerLevels(slot, layer, total);  // asked every block, so they are this block's
     std::lock_guard lock(g_mutex);
@@ -367,7 +367,11 @@ void EngineSynthSource(app::FxSource& bin) {
     const int64_t when = g_in[slot].when;
     const bool fresh = when && NowMs() - when < kStaleMs && std::isfinite(rev) && std::isfinite(throttle);
     const float want = engine_synth && fresh ? 1.0f : 0.0f;
-    if (want == 0 && s->mix == 0) {
+    // Full + Extras: the loops play as they are and the synth's pops and the like are added to them
+    const bool extras = engine_extras && !engine_synth && fresh;
+    if (s->extras_mode != extras) s->extras_mode = extras, s->running = false;  // the other kind of level: start again
+    s->engine.p.extras_only = extras;
+    if (want == 0 && s->mix == 0 && !extras) {
         s->running = false;
         g_dry[slot] = 1.0f;
         return;
@@ -417,7 +421,9 @@ void EngineSynthSource(app::FxSource& bin) {
         double gain_was = s->gain;
         const bool heard = open >= 1 && loops > 1e-10 && synth > 1e-10;
         s->age = std::min(s->age + n, 2 * kWarm);
-        if (s->gain == 0) {  // the first level, from the loops and the synth over the end of the warm up
+        if (extras) {
+            // the extras' level is the loops' alone, below
+        } else if (s->gain == 0) {  // the first level, from the loops and the synth over the end of the warm up
             if (heard && s->age > kSettle) s->warm_orig += loops * n, s->warm_synth += synth * n;
             if (s->age >= kWarm && s->warm_synth > 0) {
                 s->gain = std::clamp(std::sqrt(s->warm_orig / s->warm_synth), 0.0005, 24.0);
@@ -433,6 +439,10 @@ void EngineSynthSource(app::FxSource& bin) {
             s->heard_orig += a * (loops - s->heard_orig);
             s->heard_synth += a * (synth - s->heard_synth);
             s->gain = std::clamp(std::sqrt(s->heard_orig / s->heard_synth), 0.0005, 24.0);
+        }
+        if (extras && open >= 1 && loops > 1e-10) {  // the extras' level follows the loops': pops as loud as the engine they are over
+            s->heard_orig += (loops - s->heard_orig) * (1.0 - std::exp(-double(n) / (0.5 * kRate)));
+            s->gain = 1.5 * std::clamp(std::sqrt(s->heard_orig) / 0.4, 0.4, 1.6);
         }
         if (gain_was == 0) gain_was = s->gain;
         const float target = s->gain > 0 ? want : 0.0f;  // the game's sound until the synth has a level
@@ -481,15 +491,16 @@ void EngineSynthSource(app::FxSource& bin) {
         for (uint32_t i = 0; i < n; i++) {
             const float step = 1.0f / (0.03f * kRate);  // 30 ms between the two sounds
             s->mix = target > s->mix ? std::min(target, s->mix + step) : std::max(target, s->mix - step);
-            beside[done + i] = clean[i] * direct_scale * s->mix * (slot == 0 ? kPlayerBoost : 1.0f);
+            const float level = extras ? 1.0f : s->mix;  // the extras are added over the loops, not instead of them
+            beside[done + i] = clean[i] * direct_scale * level * (slot == 0 ? kPlayerBoost : 1.0f);
             // a sudden sound (a pop, a bark): the fast level well over the slow one. It goes to the reverb as well,
             // so the street answers it, where the steady engine's own reverb is left as it was
             const float a = std::fabs(clean[i]);
             s->env_fast += (a - s->env_fast) * 0.04f, s->env_slow += (a - s->env_slow) * 0.0007f;
             const float sudden = std::max(0.0f, s->env_fast - 1.5f * s->env_slow) / (s->env_fast + 1e-6f);
             echo[done + i] = beside[done + i] * sudden * punch;
-            most_sudden = std::max(most_sudden, sudden * s->mix);
-            x[done + i] = x[done + i] * (1 - s->mix) + made[i] * s->mix;
+            most_sudden = std::max(most_sudden, sudden * level);
+            x[done + i] = extras ? x[done + i] + made[i] : x[done + i] * (1 - s->mix) + made[i] * s->mix;
         }
         if (LogOn()) {
             Seen& seen = g_seen[slot];

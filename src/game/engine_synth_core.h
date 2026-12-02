@@ -58,6 +58,8 @@ struct Params {
     double limiter = 0, bark = 0, edge = 0, mech = 0, burble = 0, flutter = 0;
     // the limiter's style: cuts per second scale, how much of the firing is left in a cut, the size of its pops
     double cut_rate = 1, cut_keep = 0.12, cut_pop = 1;
+    // only the extras (the pops, burble, limiter bangs, bark and blow off): the steady engine is left to a recording
+    bool extras_only = false;
     double valve = 1;  // valve gear's level when mech is on (a rotary has none, a pushrod V8 thumps)
     Aspiration aspiration = Aspiration::na;
 };
@@ -247,12 +249,13 @@ public:
                             if (random_.next() < 0.3 * p.rough) strength *= 0.4;
                             if (random_.next() < p.pops * 0.018 * (p.burble > 0 ? 2.0 : 1.0)) pop_ = (1.5 + 2.5 * random_.next()) * (p.burble > 0 ? 2.5 : 1.0);
                         }
+                        if (p.extras_only) strength = 0;
                         if (p.limiter > 0 && cut_ > 0) strength *= p.cut_keep;  // the cut: the cylinder fires little or nothing
                         if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.05 * hot_) {
                             strength = std::max(strength, 2.6 + 1.4 * random_.next());  // unburnt fuel lights in the exhaust
                             pop_ = std::max(pop_, (1.0 + 2.0 * random_.next()) * 2.5);
                         }
-                        c.pressure = std::max(0.03, strength);
+                        c.pressure = p.extras_only ? strength : std::max(0.03, strength);
                         c.next = true;
                         tick_ = std::max(tick_, 0.5 + 0.5 * random_.next());
                     }
@@ -268,7 +271,8 @@ public:
                         const double escaping = c.pressure * lift;
                         c.pressure -= escaping * drain * std::min(1.0, rpm_ / 900);
                         const double gas = 1 + 0.35 * p.rough * noise;
-                        flow = escaping * gas * 1.25 + std::sin(kPi * d / kOpen) * std::min(1.0, rev) * (0.1 + 0.28 * load);
+                        flow = escaping * gas * 1.25 +
+                               (p.extras_only ? 0.0 : std::sin(kPi * d / kOpen) * std::min(1.0, rev) * (0.1 + 0.28 * load));
                     } else if (d >= 340 && d < 580) {
                         breathing += std::sin(kPi * (d - 340) / 240);  // intake stroke
                     }
@@ -299,23 +303,25 @@ public:
                 x += runner_filter_.run(breathing - 0.4).band * p.intake * load * 0.07;
                 x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev);  // valve gear
                 tick_ *= 0.992;
+                if (p.extras_only) x = 0;  // the steady intake and valve gear are the recording's
                 if (p.bark > 0 && bark_ > 0.001) {  // the intake's bark as the throttle is thrown open
                     x += bark_filter_.run(noise).band * bark_ * p.bark * 0.1;
                     bark_ *= 0.9995;
                 }
-                if (p.mech > 0) {  // gears whining, and more of the valve gear
+                if (p.mech > 0 && !p.extras_only) {  // gears whining, and more of the valve gear
                     whine_ = std::fmod(whine_ + rpm_ / 60 * 3.7 / fast_, 1.0);
                     x += std::sin(2 * kPi * whine_) * p.mech * 0.006 * (0.2 + rev) * (0.5 + 0.5 * load);
                     x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev) * p.valve;
                 }
 
                 if (p.aspiration == Aspiration::turbo) {
+                    const double sound = p.extras_only ? 0.0 : 1.0;  // the whine is the recording's; the blow off is ours
                     const double want = load * rev;
                     spool_ += (want - spool_) * (want > spool_ ? 0.00003 : 0.00006);
                     turbo_ = std::fmod(turbo_ + (1400 + 6200 * spool_) / fast_, 1.0);
                     const double t = 2 * kPi * turbo_;
-                    x += (std::sin(t) + 0.15 * std::sin(2.02 * t)) * (spool_ * spool_) * p.boost * 0.05;
-                    x += noise * (spool_ * spool_) * p.boost * 0.012;
+                    x += sound * (std::sin(t) + 0.15 * std::sin(2.02 * t)) * (spool_ * spool_) * p.boost * 0.05;
+                    x += sound * noise * (spool_ * spool_) * p.boost * 0.012;
                     y *= 1 - 0.15 * spool_;
                     if (before - throttle_ > 0.0002 && spool_ > 0.25) blow_ = std::max(blow_, spool_);
                     if (blow_ > 0.001) {
@@ -323,7 +329,7 @@ public:
                         const double chop = p.flutter > 0 ? 1 - p.flutter * 0.7 * (flutter_ < 0.5 ? 1 : 0) : 1;
                         x += blow_filter_.run(noise).band * blow_ * p.boost * 0.25 * chop, blow_ *= 0.99994;
                     }
-                } else if (p.aspiration == Aspiration::sc) {
+                } else if (p.aspiration == Aspiration::sc && !p.extras_only) {
                     charger_ = std::fmod(charger_ + rpm_ * 2.1 * 6 / 60 / fast_, 1.0);
                     const double t = 2 * kPi * charger_;
                     x += (std::sin(t) + 0.4 * std::sin(2 * t)) * (0.2 + 0.8 * load) * rev * p.boost * 0.045;

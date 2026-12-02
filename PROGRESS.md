@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: Full + Extras, and an Audio page in the F1 menu (built; not heard)
+
+- Engine Samples now Console / Full / Full + Extras / Synth (`engine_extras`, `PGR2_ENGINE_EXTRAS=1`). Full + Extras keeps the recorded loops as they are and adds the synth's extras over them: `Params::extras_only` in the core silences the steady engine (firing, intake, valve gear, gear whine, turbo and blower whine) and leaves the lift-off pops, burble bangs, limiter pops, throttle bark and the turbo blow off. In `EngineSynthSource` they are added to the bin (not mixed in place of it), the loops' direct copy stays, and the level is the loops' own (1.5 x clamp(rms / 0.4, 0.4, 1.6)). Standalone: steady rms 0 under power, 0.04 with peaks near 1.0 after lift-off. Level to tune by ear.
+- The Game page had 14 rows and the menu shows ten (the rest are cut), so my added audio rows had pushed Reverb, Xbox Live DLC and Language off it. A new Audio page (Mac) holds Doppler, Engine Distortion, Engine Samples, Synth Pops, Pops Echo, Whine, Brightness, Your Engine and Reverb; Game is back to five rows. Elsewhere (landing page full) five of the audio rows follow the game's own on the Game page.
+- Checked: a muted demo run with extras on. Not heard.
+
 ## 2026-12-01 - audio: lift-off pops and burble much stronger (built; not heard)
 
 User heard no pops or crackles from the player's NSX or F355. Standalone lift-off from 7000 rpm: rms 0.017 plain against 0.0296 with pops, peaks 0.40 against 0.35: too weak and too rare to stand out. Lift-off pops now 2.5x the size and 2x as likely, burble bangs 2.6-4.0 (were 1.2-1.8) and 1.7x as likely, with the burble on (the limiter's pops unchanged). Now rms 0.045, peaks about 1.0. Plain path unchanged (parity). Not heard.
