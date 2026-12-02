@@ -52,6 +52,10 @@ struct Layout {
 struct Params {
     double rpm = 900, throttle = 0, redline = 7000, tone = 0.5, resonance = 0.5, rough = 0.35, intake = 0.4, growl = 0.5,
            pops = 0.4, boost = 0.5, transpose = 0, jitter = 0.35, air = 0.35, sharp = 0.2;
+    // beyond the sandbox's (all off, so the sandbox's sound is as it was): a fuel cut at the redline, a bark when the
+    // throttle is thrown open, harsher under load, gear and valve gear noise, unburnt fuel banging in the exhaust
+    // after lifting off, and a turbo's blow off fluttering
+    double limiter = 0, bark = 0, edge = 0, mech = 0, burble = 0, flutter = 0;
     Aspiration aspiration = Aspiration::na;
 };
 
@@ -154,7 +158,7 @@ public:
         set_layout(Layout{4, {0, 180, 360, 540}, {0, 0, 0, 0}, 1, {3, 3}, 160, 0});
         down_[0].set(rate * 0.45, 0.54, fast_), down_[1].set(rate * 0.45, 1.31, fast_);
         down_direct_[0].set(rate * 0.45, 0.54, fast_), down_direct_[1].set(rate * 0.45, 1.31, fast_);
-        tick_filter_.set(3200, 1.4, fast_), blow_filter_.set(2600, 0.9, fast_);
+        tick_filter_.set(3200, 1.4, fast_), blow_filter_.set(2600, 0.9, fast_), bark_filter_.set(900, 0.8, fast_);
     }
     // the engine type; with another firing order the cylinders start again
     void set_layout(const Layout& layout) {
@@ -205,6 +209,12 @@ public:
                 const double before = throttle_;
                 throttle_ += (p.throttle - throttle_) * 0.001;
                 const double rev = std::min(1.2, rpm_ / p.redline), load = throttle_;
+                if (p.limiter > 0) {  // at the redline with the throttle open, the fuel is cut in bursts
+                    if (cut_ > 0) cut_--;
+                    else if (rev > 0.985 && load > 0.6) cut_ = 0.045 * fast_, pop_ = std::max(pop_, 1.2);
+                }
+                if (p.burble > 0) hot_ += (load * rev - hot_) * (load * rev > hot_ ? 0.0002 : 0.00004);
+                if (p.bark > 0 && throttle_ - before > 0.0004) bark_ = std::max(bark_, std::min(1.0, (throttle_ - before) * 800));
                 if ((count_++ & 63) == 0) {
                     tone_filter_.set(500 + 9000 * p.tone * p.tone + 5000 * load * (0.2 + rev) * p.tone, 0.65, fast_);
                     intake_filter_.set(250 + 1900 * rev, 1.3, fast_);
@@ -227,6 +237,11 @@ public:
                         if (load < 0.1 && rev > 0.35) {  // closed throttle at speed: weak firings and pops
                             if (random_.next() < 0.3 * p.rough) strength *= 0.4;
                             if (random_.next() < p.pops * 0.018) pop_ = 1.5 + 2.5 * random_.next();
+                        }
+                        if (p.limiter > 0 && cut_ > 0) strength *= 0.12;  // the fuel cut: the cylinder fires almost nothing
+                        if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.03 * hot_) {
+                            strength = std::max(strength, 1.2 + 0.6 * random_.next());  // unburnt fuel lights in the exhaust
+                            pop_ = std::max(pop_, 1.0 + 2.0 * random_.next());
                         }
                         c.pressure = std::max(0.03, strength);
                         c.next = true;
@@ -257,14 +272,16 @@ public:
                 }
 
                 double sum = 0;
+                // harsher under load, as a working engine is
+                const double sharp = p.edge > 0 ? std::clamp(p.sharp * (1 + p.edge * (load - 0.5) * 1.6), 0.0, 0.9) : p.sharp;
                 if (two_pipes) {
                     for (int b = 0; b < 2; b++) {
                         const double pipe = guides_[b].run(bank[b], guide_length[b], reflect, 0.3);
-                        sum += stage_[b].run(pipe, p.jitter, p.air, p.sharp, random_);
+                        sum += stage_[b].run(pipe, p.jitter, p.air, sharp, random_);
                     }
                 } else {
                     const double pipe = guides_[0].run(bank[0] + bank[1], guide_length[0], reflect, 0.3);
-                    sum = stage_[0].run(pipe, p.jitter, p.air, p.sharp, random_);
+                    sum = stage_[0].run(pipe, p.jitter, p.air, sharp, random_);
                 }
                 double y = tone_filter_.run(sum * norm).low;
 
@@ -273,6 +290,15 @@ public:
                 x += runner_filter_.run(breathing - 0.4).band * p.intake * load * 0.07;
                 x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev);  // valve gear
                 tick_ *= 0.992;
+                if (p.bark > 0 && bark_ > 0.001) {  // the intake's bark as the throttle is thrown open
+                    x += bark_filter_.run(noise).band * bark_ * p.bark * 0.1;
+                    bark_ *= 0.9995;
+                }
+                if (p.mech > 0) {  // gears whining, and more of the valve gear
+                    whine_ = std::fmod(whine_ + rpm_ / 60 * 3.7 / fast_, 1.0);
+                    x += std::sin(2 * kPi * whine_) * p.mech * 0.006 * (0.2 + rev) * (0.5 + 0.5 * load);
+                    x += tick_filter_.run(noise * tick_).band * 0.012 * (0.5 + rev) * p.mech;
+                }
 
                 if (p.aspiration == Aspiration::turbo) {
                     const double want = load * rev;
@@ -283,7 +309,11 @@ public:
                     x += noise * (spool_ * spool_) * p.boost * 0.012;
                     y *= 1 - 0.15 * spool_;
                     if (before - throttle_ > 0.0002 && spool_ > 0.25) blow_ = std::max(blow_, spool_);
-                    if (blow_ > 0.001) x += blow_filter_.run(noise).band * blow_ * p.boost * 0.25, blow_ *= 0.99994;
+                    if (blow_ > 0.001) {
+                        flutter_ = std::fmod(flutter_ + 13 / fast_, 1.0);  // the flutter chops the blow off
+                        const double chop = p.flutter > 0 ? 1 - p.flutter * 0.7 * (flutter_ < 0.5 ? 1 : 0) : 1;
+                        x += blow_filter_.run(noise).band * blow_ * p.boost * 0.25 * chop, blow_ *= 0.99994;
+                    }
                 } else if (p.aspiration == Aspiration::sc) {
                     charger_ = std::fmod(charger_ + rpm_ * 2.1 * 6 / 60 / fast_, 1.0);
                     const double t = 2 * kPi * charger_;
@@ -321,11 +351,12 @@ private:
     std::array<Cylinder, kMaxCylinders> cylinders_{};
     ExhaustStage stage_[2];
     Waveguide guides_[2];
-    Svf tone_filter_, down_[2], down_direct_[2], intake_filter_, runner_filter_, tick_filter_, blow_filter_;
+    Svf tone_filter_, down_[2], down_direct_[2], intake_filter_, runner_filter_, tick_filter_, blow_filter_, bark_filter_;
     double rpm_ = 900, throttle_ = 0, angle_ = 0;
     uint32_t count_ = 0;
     double dc_in_[2] = {0, 0}, dc_out_[2] = {0, 0};
     double spool_ = 0, turbo_ = 0, charger_ = 0, blow_ = 0, tick_ = 0, pop_ = 0;
+    double cut_ = 0, bark_ = 0, hot_ = 0, whine_ = 0, flutter_ = 0;  // the extras' state
 };
 
 // a generated exhaust impulse response (ir.js): echoes along the pipe, ringing modes, a short darkening noise tail

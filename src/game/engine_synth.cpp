@@ -44,6 +44,7 @@
 
 namespace pgr2 {
 extern bool engine_synth, engine_distortion, engine_distortion_smooth;  // src/common/game_info.cpp
+extern uint32_t synth_pops, synth_whine, synth_brightness;
 }
 
 X86_EXTERN_FUNC(__imp__sub_0011F460);
@@ -104,6 +105,7 @@ struct Slot {
     uint32_t age = 0;  // frames since it started
     double warm_orig = 0, warm_synth = 0;
     bool running = false;
+    double base_pops = 0.4, base_burble = 0, base_boost = 0.5, base_tone = 0.5;  // the car's, before the sliders
 };
 std::mutex g_mutex;
 std::unique_ptr<Slot> g_slot[kSlots];
@@ -152,6 +154,11 @@ float F(uint32_t address) {
 
 // one chunk of the synth with its impulse response and tuning, at its own pace
 void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
+    // the player's sliders (percent), over the car's own character
+    s.engine.p.pops = s.base_pops * pgr2::synth_pops / 100.0;
+    s.engine.p.burble = s.base_burble * pgr2::synth_pops / 100.0;
+    s.engine.p.boost = s.base_boost * pgr2::synth_whine / 100.0;
+    s.engine.p.tone = std::clamp(s.base_tone * pgr2::synth_brightness / 100.0, 0.05, 1.0);
     s.engine.p.rpm = std::max(600.0, double(rev) * kRpmScale);
     s.engine.p.throttle = std::clamp(throttle, 0.0f, 1.0f);
     double gains[kBands], level_db = 0;
@@ -230,6 +237,20 @@ void EngineSynthCar(int32_t slot, const char* definition) {
         made->engine.set_layout(layout);
         made->engine.p.redline = car->redline;
         made->engine.p.aspiration = car->aspiration;
+        // each car's character: its engine's layout and revs, with a small fixed difference of its own from its name
+        uint32_t h = 2166136261u;
+        for (const char* c = car->name; *c; c++) h = (h ^ uint8_t(*c)) * 16777619u;
+        const double own = (h % 1000) / 1000.0 - 0.5;  // -0.5 .. 0.5
+        Params& p = made->engine.p;
+        const bool boosted = car->aspiration != Aspiration::na;
+        const bool high = car->redline >= 8000;
+        p.rough = std::clamp((layout.cylinders >= 8 ? 0.42 : layout.cylinders <= 4 ? 0.3 : 0.36) + 0.12 * own, 0.15, 0.6);
+        p.growl = std::clamp((high ? 0.35 : 0.6) + 0.2 * own, 0.1, 0.9);
+        p.sharp = high ? 0.3 : 0.2;
+        p.limiter = 1, p.bark = boosted ? 1.0 : 0.7, p.edge = 0.7, p.mech = 0.7, p.flutter = boosted ? 1.0 : 0.0;
+        made->base_pops = boosted ? 0.9 : 0.5;
+        made->base_burble = boosted ? 1.0 : 0.6;
+        made->base_boost = p.boost, made->base_tone = p.tone;
         made->echo.set(MakeResponse(car->response, kRate, layout.pipe[0]));
     }
     std::unique_ptr<Slot> old;
