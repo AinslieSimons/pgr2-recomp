@@ -2,6 +2,10 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-01 - audio: four cars' engines decided by the game's 2003 date (built; not heard)
+
+User's rule: the model nearest the game's 2003 release, top of its range. S4 the B6 4.2 L V8 (redline 6800); Mini the Cooper S, a supercharged 1.6 L i4 (6800, sc); Elise 111R and Exige S2, the Toyota 2ZZ-GE (8500). `engines.js`, retuned (`node pretune.mjs`), ENGINES.md updated. Spider, CC_VBS and Feroce still unknown.
+
 ## 2026-12-01 - audio: engines corrected and retuned; reverb ducking, tall-street tails, cabin sound, per-car grit (built; not heard)
 
 - Engines: F40 and 288 GTO cross-plane, F512 M flat-12 (new layout), Iceni a turbo diesel V8 (new layout and style), KZ1 a two-stroke (new layout: fires every revolution), Clio V6 redline 7000 (`engines.js`); all 103 cars retuned (`node pretune.mjs`, the .inc rewritten; parity passes). ENGINES.md updated.

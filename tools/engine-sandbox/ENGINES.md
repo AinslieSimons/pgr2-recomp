@@ -35,10 +35,10 @@ flat6, boxer4, rotary, single.
 | Datsun_240Z Datsun 240Z | L24 2.4 L SOHC i6 | i6 7000 NA | high | |
 | Delta Lancia Delta Integrale | 2.0 L turbo i4 | i4 6500 turbo | high | |
 | E_Type Jaguar E-Type | XK 3.8-4.2 L i6 | i6 5800 NA | high | |
-| Elise Lotus Elise | Rover K 1.8 L (S1) or Toyota 2ZZ-GE (S2, 8500) | i4 7000 NA | medium | |
+| Elise Lotus Elise | 111R, Toyota 2ZZ-GE 1.8 L VVTL-i (the top Elise of 2003) | i4 8500 NA | medium | decided: the model nearest the game's 2003 release, top of the range |
 | Enzo Ferrari Enzo | F140 6.0 L V12 | v12 8200 NA | high | |
 | Esprit Lotus Esprit V8 | 3.5 L twin-turbo V8 (flat-plane) | v8flat 7000 turbo | high | |
-| Exige Lotus Exige | Rover K 1.8 L or 2ZZ-GE | i4 8000 NA | medium | |
+| Exige Lotus Exige | Series 2, Toyota 2ZZ-GE 1.8 L (the first, Rover K VHPD, was 2000-01) | i4 8500 NA | medium | decided as the Elise |
 | F246 Ferrari Dino 246 | 2.4 L Dino V6 | v6 7600 NA | high | |
 | F250 / F275 | Colombo 3.0 L / 3.3 L V12 | v12 7500-7600 NA | high | |
 | F355 Ferrari F355 | 3.5 L flat-plane V8 | v8flat 8500 NA | high | |
@@ -65,14 +65,14 @@ flat6, boxer4, rotary, single.
 | ML55 Mercedes ML55 | 5.4 L V8 | v8cross 6000 NA | high | |
 | MR2_S Toyota MR2 | 1.8 L i4 (2ZZ or 1ZZ) | i4 6800 NA | high | |
 | Mazda_Roadster | 1.8 L i4 | i4 7000 NA | high | |
-| Mini | BMC A-series 1.0-1.3 L i4 (or the 2002 supercharged 1.6) | i4 6500 NA | medium | if the Cooper S, supercharged |
+| Mini | Mini Cooper S (2002), 1.6 L supercharged i4 | i4 6800 sc | medium | decided: the model nearest the 2003 release, top of the range |
 | Mustang / Mustang1970 | 4.6 L modular or 5.0 / 351 / Boss V8 | v8cross 6000-6500 NA | high | |
 | NSX Honda NSX | C30A 3.0 L VTEC V6 | v6 8000 NA | high | |
 | RS6 Audi RS6 | 4.2 L twin-turbo V8 | v8cross 6700 turbo | high | |
 | RX7 Mazda RX-7 | 13B-REW twin-turbo rotary | rotary 8000 turbo | high | |
 | RX8 Mazda RX-8 | 13B-MSP Renesis rotary | rotary 9000 NA | high | |
 | S2000 Honda S2000 | F20C 2.0 L i4 | i4 8900 NA | high | |
-| S4 Audi S4 | B5: 2.7 L twin-turbo V6; B6/B7: 4.2 L NA V8 | v8cross 7000 NA | low | which generation? |
+| S4 Audi S4 | B6 (2003), 4.2 L V8 | v8cross 6800 NA | medium | decided: the model nearest the 2003 release (the B5 had a 2.7 L twin-turbo V6) |
 | S7R Saleen S7R | 7.0 L V8 | v8cross 6500 NA | high | |
 | SC430 Lexus SC 430 | 4.3 L V8 | v8cross 6400 NA | high | |
 | SL55 Mercedes SL55 AMG | 5.4 L supercharged V8 | v8cross 6500 sc | high | |
@@ -107,7 +107,8 @@ flat6, boxer4, rotary, single.
 ## Still to decide
 
 - **Bentley W12, VR6 (Golf R32 and TT V6)**: their own layouts if the sound is wrong (v12 and v6 are close).
-- **S4, Mini, Elise, Exige, Spider, CC_VBS, Feroce**: which generation or car it is.
+- **Spider, CC_VBS, Feroce**: which car it is.
+- S4, Mini, Elise and Exige are decided: the model nearest the game's 2003 release and top of its range.
 
 Fixed and retuned (`node pretune.mjs`): F40, 288 GTO (cross-plane), F512 M (flat-12), Iceni (turbo diesel), KZ1 (two-stroke),
 Clio V6 (redline 7000).
