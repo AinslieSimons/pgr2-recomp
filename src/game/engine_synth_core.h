@@ -210,8 +210,14 @@ public:
                 throttle_ += (p.throttle - throttle_) * 0.001;
                 const double rev = std::min(1.2, rpm_ / p.redline), load = throttle_;
                 if (p.limiter > 0) {  // at the redline with the throttle open, the fuel is cut in bursts
-                    if (cut_ > 0) cut_--;
-                    else if (rev > 0.985 && load > 0.6) cut_ = 0.045 * fast_, pop_ = std::max(pop_, 1.2);
+                    if (cut_ > 0) {
+                        if (--cut_ <= 0) gap_ = (0.02 + 0.04 * random_.next()) * fast_;  // fuel back for a moment
+                    } else if (gap_ > 0) {
+                        gap_--;
+                    } else if (rev > 0.985 && load > 0.6) {  // cut again, for a different time and with a different pop
+                        cut_ = (0.03 + 0.04 * random_.next()) * fast_;
+                        pop_ = std::max(pop_, 0.9 + 0.7 * random_.next());
+                    }
                 }
                 if (p.burble > 0) hot_ += (load * rev - hot_) * (load * rev > hot_ ? 0.0002 : 0.00004);
                 if (p.bark > 0 && throttle_ - before > 0.0004) bark_ = std::max(bark_, std::min(1.0, (throttle_ - before) * 800));
@@ -356,7 +362,7 @@ private:
     uint32_t count_ = 0;
     double dc_in_[2] = {0, 0}, dc_out_[2] = {0, 0};
     double spool_ = 0, turbo_ = 0, charger_ = 0, blow_ = 0, tick_ = 0, pop_ = 0;
-    double cut_ = 0, bark_ = 0, hot_ = 0, whine_ = 0, flutter_ = 0;  // the extras' state
+    double cut_ = 0, gap_ = 0, bark_ = 0, hot_ = 0, whine_ = 0, flutter_ = 0;  // the extras' state
 };
 
 // a generated exhaust impulse response (ir.js): echoes along the pipe, ringing modes, a short darkening noise tail
