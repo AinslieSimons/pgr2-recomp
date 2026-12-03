@@ -9,8 +9,15 @@
 //   build/audio_probe --queue [device id] plays a burst on each speaker of 5.1 the way the game will send it: an
 //                                         AudioQueue of 6 channels tagged L R C LFE Ls Rs (as SDL3 opens it), Core Audio
 //                                         mapping them onto the device by its configured speakers
+//   build/audio_probe --ac3 [device id]   Dolby Digital: takes the device for itself (hog mode), switches it to its AC-3
+//                                         bitstream format and sends 5.1 AC-3 (640 kbit/s, IEC 61937 framed) with a
+//                                         burst on each speaker in turn; for an output that passes a bitstream on (a TV's
+//                                         ARC to a receiver). Gives the device back as it was afterwards.
 //   --seconds S  each burst's length (default 1.5)    --level dB  the burst's level (default -18 dBFS)
 #include <AudioToolbox/AudioToolbox.h>
+#include <unistd.h>
+
+#include "audio/ac3.h"
 #include <CoreAudio/CoreAudio.h>
 
 #include <atomic>
@@ -146,8 +153,12 @@ static void List() {
             std::string seen;
             for (size_t k = 0; k < fb.size() / sizeof(AudioStreamRangedDescription); k++) {
                 char line[128];
+                const UInt32 id = f[k].mFormat.mFormatID;
+                char fid[16] = "";
+                if (id != kAudioFormatLinearPCM)
+                    std::snprintf(fid, sizeof fid, " '%c%c%c%c'", char(id >> 24), char(id >> 16), char(id >> 8), char(id));
                 std::snprintf(line, sizeof line, "%u ch %.0f Hz %u bit%s", f[k].mFormat.mChannelsPerFrame, f[k].mFormat.mSampleRate,
-                              f[k].mFormat.mBitsPerChannel, f[k].mFormat.mFormatID == kAudioFormatLinearPCM ? "" : " non-LPCM");
+                              f[k].mFormat.mBitsPerChannel, fid);
                 if (seen.find(line) != std::string::npos) continue;
                 seen += line;
                 seen += "; ";
@@ -306,8 +317,152 @@ static int Queue(AudioObjectID dev, double seconds, float level_db) {
     return 0;
 }
 
+// ---- Dolby Digital: the device in hog mode, its stream on an AC-3 bitstream format, IEC 61937 bursts written raw
+
+static bool IsBitstream(UInt32 id) { return id == kAudioFormat60958AC3 || id == kAudioFormatAC3 || id == 'IAC3'; }
+
+struct Bitstream {
+    std::vector<uint8_t> data;  // the whole test, as the stream's bytes
+    std::atomic<size_t> pos{0};
+    UInt32 stream_index = 0;
+};
+
+static OSStatus BitstreamProc(AudioObjectID, const AudioTimeStamp*, const AudioBufferList*, const AudioTimeStamp*,
+                              AudioBufferList* out, const AudioTimeStamp*, void* ref) {
+    auto* b = static_cast<Bitstream*>(ref);
+    for (UInt32 i = 0; i < out->mNumberBuffers; i++) {
+        AudioBuffer& buf = out->mBuffers[i];
+        if (i != b->stream_index) {
+            std::memset(buf.mData, 0, buf.mDataByteSize);
+            continue;
+        }
+        auto* d = static_cast<uint8_t*>(buf.mData);
+        size_t at = b->pos.load(), n = buf.mDataByteSize;
+        for (size_t k = 0; k < n; k++) d[k] = at + k < b->data.size() ? b->data[at + k] : 0;
+        b->pos = at + n;
+    }
+    return noErr;
+}
+
+static int Ac3(AudioObjectID dev, double seconds, float level_db) {
+    if (!dev) Get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, dev);
+    CFStringRef name = nullptr;
+    Get(dev, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, name);
+    std::printf("Dolby Digital on device %u \"%s\"\n", dev, CF(name).c_str());
+    if (name) CFRelease(name);
+    // the output stream and its bitstream format: 48 kHz, 2 channels, 16 bit
+    std::vector<uint8_t> sb = GetBytes(dev, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput);
+    const auto* streams = reinterpret_cast<const AudioStreamID*>(sb.data());
+    AudioStreamID stream = 0;
+    UInt32 index = 0;
+    AudioStreamBasicDescription want{}, was{};
+    for (size_t s = 0; s < sb.size() / sizeof(AudioStreamID) && !stream; s++) {
+        std::vector<uint8_t> fb = GetBytes(streams[s], kAudioStreamPropertyAvailablePhysicalFormats, kAudioObjectPropertyScopeGlobal);
+        const auto* f = reinterpret_cast<const AudioStreamRangedDescription*>(fb.data());
+        for (size_t k = 0; k < fb.size() / sizeof(AudioStreamRangedDescription); k++) {
+            const AudioStreamBasicDescription& d = f[k].mFormat;
+            if (IsBitstream(d.mFormatID) && d.mChannelsPerFrame == 2 && d.mBitsPerChannel == 16 &&
+                (d.mSampleRate == 48000 || (d.mSampleRate == 0 && f[k].mSampleRateRange.mMinimum <= 48000 &&
+                                            f[k].mSampleRateRange.mMaximum >= 48000))) {
+                want = d;
+                want.mSampleRate = 48000;
+                stream = streams[s];
+                index = UInt32(s);
+                break;
+            }
+        }
+    }
+    if (!stream) return std::printf("  the device offers no 48 kHz AC-3 bitstream format\n"), 1;
+    const UInt32 id = want.mFormatID;
+    std::printf("  format '%c%c%c%c', flags 0x%X (%s endian), %u bytes a frame\n", char(id >> 24), char(id >> 16), char(id >> 8),
+                char(id), want.mFormatFlags, (want.mFormatFlags & kAudioFormatFlagIsBigEndian) ? "big" : "little",
+                want.mBytesPerFrame);
+    Get(stream, kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal, was);
+
+    // the test: a noise burst on each speaker in turn, a gap after each
+    static const char* kNames[6] = {"front left", "front right", "centre", "LFE (subwoofer)", "surround left", "surround right"};
+    const uint32_t burst = uint32_t(seconds * 48000), gap = 48000 * 7 / 10, lead = 48000;
+    const uint32_t total = lead + 6 * (burst + gap);
+    const uint32_t frames = (total + 1535) / 1536;
+    std::vector<float> pcm(size_t(frames) * 1536 * 6, 0.0f);
+    std::mt19937 rng(3);
+    std::uniform_real_distribution<float> u(-1.0f, 1.0f);
+    const float gain = std::pow(10.0f, level_db / 20.0f);
+    float lp = 0;
+    for (int c = 0; c < 6; c++)
+        for (uint32_t i = 0; i < burst; i++) {
+            lp += (u(rng) - lp) * 0.5f;
+            pcm[size_t(lead + c * (burst + gap) + i) * 6 + c] = lp * gain * 2;
+        }
+    Bitstream bs;
+    bs.stream_index = index;
+    bs.data.resize(size_t(frames) * 1536 * 4);
+    audio::Ac3Encoder enc;
+    std::vector<uint8_t> frame(audio::Ac3Encoder::kFrameBytes);
+    std::vector<int16_t> words(1536 * 2);
+    const bool big = (want.mFormatFlags & kAudioFormatFlagIsBigEndian) != 0;
+    for (uint32_t k = 0; k < frames; k++) {
+        enc.Encode(&pcm[size_t(k) * 1536 * 6], frame.data());
+        audio::Iec61937Ac3(frame.data(), uint32_t(frame.size()), words.data());
+        uint8_t* d = &bs.data[size_t(k) * 1536 * 4];
+        for (size_t w = 0; w < words.size(); w++) {
+            const uint16_t v = uint16_t(words[w]);
+            d[w * 2] = uint8_t(big ? v >> 8 : v);
+            d[w * 2 + 1] = uint8_t(big ? v : v >> 8);
+        }
+    }
+
+    // take the device: hog mode, not mixable, the bitstream format
+    pid_t pid = getpid();
+    AudioObjectPropertyAddress hog{kAudioDevicePropertyHogMode, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    OSStatus e = AudioObjectSetPropertyData(dev, &hog, 0, nullptr, sizeof pid, &pid);
+    if (e != noErr) std::printf("  hog mode refused (%d), going on\n", int(e));
+    UInt32 mix = 0;
+    AudioObjectPropertyAddress mixa{kAudioDevicePropertySupportsMixing, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    UInt32 mix_was = 1;
+    Get(dev, kAudioDevicePropertySupportsMixing, kAudioObjectPropertyScopeGlobal, mix_was);
+    Boolean settable = false;
+    if (AudioObjectIsPropertySettable(dev, &mixa, &settable) == noErr && settable)
+        AudioObjectSetPropertyData(dev, &mixa, 0, nullptr, sizeof mix, &mix);
+    AudioObjectPropertyAddress fa{kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    e = AudioObjectSetPropertyData(stream, &fa, 0, nullptr, sizeof want, &want);
+    if (e != noErr) std::printf("  the bitstream format was refused (%d)\n", int(e));
+    for (int i = 0; i < 40; i++) {  // the change takes a moment
+        AudioStreamBasicDescription now{};
+        Get(stream, kAudioStreamPropertyPhysicalFormat, kAudioObjectPropertyScopeGlobal, now);
+        if (now.mFormatID == want.mFormatID) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    AudioDeviceIOProcID proc = nullptr;
+    if (AudioDeviceCreateIOProcID(dev, BitstreamProc, &bs, &proc) != noErr || AudioDeviceStart(dev, proc) != noErr) {
+        std::printf("  cannot start the device\n");
+    } else {
+        std::printf("  sending (the receiver should show Dolby Digital 3/2.1)\n");
+        size_t shown = 0;
+        const size_t per = size_t(burst + gap) * 4;
+        while (bs.pos.load() < bs.data.size()) {
+            const size_t at = bs.pos.load();
+            if (at >= size_t(lead) * 4 && (at - size_t(lead) * 4) / per >= shown && shown < 6) {
+                std::printf("  burst meant for: %s\n", kNames[shown]);
+                std::fflush(stdout);
+                shown++;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        AudioDeviceStop(dev, proc);
+        AudioDeviceDestroyIOProcID(dev, proc);
+    }
+    // give the device back as it was
+    AudioObjectSetPropertyData(stream, &fa, 0, nullptr, sizeof was, &was);
+    if (settable) AudioObjectSetPropertyData(dev, &mixa, 0, nullptr, sizeof mix_was, &mix_was);
+    pid_t none = -1;
+    AudioObjectSetPropertyData(dev, &hog, 0, nullptr, sizeof none, &none);
+    std::printf("  done, the device given back\n");
+    return 0;
+}
+
 int main(int argc, char** argv) {
-    bool play = false, queue = false;
+    bool play = false, queue = false, ac3 = false;
     AudioObjectID dev = 0;
     double seconds = 1.5;
     float level = -18;
@@ -315,6 +470,9 @@ int main(int argc, char** argv) {
         std::string a = argv[i];
         if (a == "--play") {
             play = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') dev = AudioObjectID(std::atoi(argv[++i]));
+        } else if (a == "--ac3") {
+            ac3 = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') dev = AudioObjectID(std::atoi(argv[++i]));
         } else if (a == "--queue") {
             queue = true;
@@ -324,11 +482,12 @@ int main(int argc, char** argv) {
         } else if (a == "--level" && i + 1 < argc) {
             level = float(std::atof(argv[++i]));
         } else {
-            std::printf("usage: %s [--play [device id] | --queue [device id]] [--seconds S] [--level dB]\n", argv[0]);
+            std::printf("usage: %s [--play [device id] | --queue [device id] | --ac3 [device id]] [--seconds S] [--level dB]\n", argv[0]);
             return 1;
         }
     }
     List();
+    if (ac3) return Ac3(dev, seconds, level);
     if (queue) return Queue(dev, seconds, level);
     return play ? Play(dev, seconds, level) : 0;
 }
