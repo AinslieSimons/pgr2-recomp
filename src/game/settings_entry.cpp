@@ -42,8 +42,8 @@ extern bool reflection_every_frame, car_cubes;
 extern uint32_t car_cube_every, water_scale, water_far_detail, water_update, baked_ao, street_light_shadows;
 extern bool cone_lighting, flags_always_wave;
 extern bool menus_4x3, cpu_car_shadows, water_area_cull, smoke_physics, smoke_lighting, engine_distortion,
-    engine_distortion_smooth, street_reverb, full_engine_sound;
-extern uint32_t player_engine;
+    engine_distortion_smooth, street_reverb, full_engine_sound, engine_synth, engine_extras;
+extern uint32_t player_engine, synth_pops, synth_whine, synth_brightness, synth_echo;
 extern uint32_t smoke_duration, smoke_density, doppler;
 extern uint32_t depth_of_field, dof_strength, motion_blur;
 void SetBakedAo(uint32_t percent);  // src/game/baked_ao.cpp
@@ -97,7 +97,7 @@ Choices OnOff() { return {u"Off", u"On"}; }
 const std::vector<uint32_t> kRender = {25, 50, 75, 100, 125, 150, 175, 200}, kAniso = {0, 2, 4, 8, 16},
                             kDraw = {50, 75, 100, 150, 200, 300, 400}, kFov = {75, 90, 100, 110, 125, 150},
                             kSharpen = {0, 25, 50, 75, 100}, kRaceFps = {30, 60, 90, 120, 144},
-                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150}, kPlayerEngine = {0, 3, 6, 9},
+                            kCaps = {30, 60, 120, 144, 240, 0}, kSmoke = {50, 75, 100, 150, 200, 300}, kObjects = {100, 150, 200, 300, 400}, kSmokeDensity = {100, 200, 300, 400}, kDoppler = {0, 50, 100, 150}, kPlayerEngine = {0, 3, 6, 9}, kSynthLevel = {0, 50, 100, 200}, kSynthEcho = {0, 50, 100, 200}, kSynthBright = {70, 100, 140},
                             kWheelRange = {180, 270, 360, 540, 720, 900, 1080, 2880},
                             kWheelLock = {180, 270, 360, 450, 540, 720, 900, 1080},
                             kDead = {0, 1, 2, 3, 5, 10, 20}, kPercent = {0, 25, 50, 70, 85, 100};
@@ -409,59 +409,13 @@ const std::vector<Row> kDisplay = {
 #endif
 };
 
-const std::vector<Row> kGame = {
-    {u"Race Frame Rate", u"Next start. Same physics. Above 60, busy streets can dip.",
-     [] { return Choices{u"30", u"60", u"90", u"120", u"144"}; },
-     [] { return Nearest(kRaceFps, race_fps); },
-     [](uint32_t i) {
-         race_fps = kRaceFps[i];
-         RaiseFrameCap();
-     }},
-    {u"Draw Distance", u"How far the race cameras see. Next race on.",
-     [] { return Choices{u"50%", u"75%", u"100%", u"150%", u"200%", u"300%", u"400%"}; },
-     [] { return Nearest(kDraw, draw_distance_percent); },
-     [](uint32_t i) { draw_distance_percent = kDraw[i]; }},
-    {u"Field of View", u"The race cameras' view, percent of the console's.",
-     [] { return Choices{u"75%", u"90%", u"100%", u"110%", u"125%", u"150%"}; },
-     [] { return Nearest(kFov, fov_percent); },
-     [](uint32_t i) { fov_percent = kFov[i]; }},
-#ifndef __APPLE__  // on the Mac these are on the Sound page, with the speakers
-    {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
-     [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
-     [] { return Nearest(kDoppler, doppler); },
-     [](uint32_t i) { doppler = kDoppler[i]; }},
-    {u"Engine Distortion", u"Console: the gritty hard clip. Smooth: gentler, no crackle. Off: clean.",
-     [] { return Choices{u"Off", u"Console", u"Smooth"}; },
-     [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
-     [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
-    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
-     [] { return Choices{u"Console", u"Full"}; },
-     [] { return uint32_t(full_engine_sound); },
-     [](uint32_t i) { full_engine_sound = i != 0; }},
-    {u"Your Engine", u"Your car's engine against the rest of the mix. Console is the game's own level.",
-     [] { return Choices{u"Console", u"+3 dB", u"+6 dB", u"+9 dB"}; },
-     [] { return Nearest(kPlayerEngine, player_engine); },
-     [](uint32_t i) { player_engine = kPlayerEngine[i]; }},
-    {u"Reverb", u"Street: echoes and a tail shaped by the street, its buildings and any tunnel. Console: the game's one.",
-     [] { return Choices{u"Console", u"Street"}; },
-     [] { return uint32_t(street_reverb); },
-     [](uint32_t i) { street_reverb = i != 0; }},
-#endif
-    {u"Xbox Live DLC", u"Cities and cars from your packs. At the next start.", OnOff,
-     [] { return uint32_t(dlc); },
-     [](uint32_t i) { dlc = i != 0; }},
-    {u"Language", u"At the next start, which copies the game's files again.",
-     [] { return Choices{u"English", u"Japanese", u"Deutsch", u"Français", u"Español", u"Italiano", u"Korean", u"Chinese"}; },
-     [] { return std::clamp<uint32_t>(app::Get().language, 1, 8) - 1; },
-     [](uint32_t i) { app::Get().language = i + 1; }},
-};
-
-#ifdef __APPLE__
-const std::vector<Row> kSound = {
+const std::vector<Row> kAudio = {
+#ifdef __APPLE__  // first, so the Windows Game page's picks below keep their places
     {u"Speakers", u"Auto: 5.1 when the output has it (a receiver set up in Audio MIDI Setup). Stereo: always two.",
      [] { return Choices{u"Auto", u"Stereo"}; },
      [] { return app::Get().speakers % 2; },
      [](uint32_t i) { app::Get().speakers = i; }},
+#endif
     {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
      [] { return Nearest(kDoppler, doppler); },
@@ -470,10 +424,28 @@ const std::vector<Row> kSound = {
      [] { return Choices{u"Off", u"Console", u"Smooth"}; },
      [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
      [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
-    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
-     [] { return Choices{u"Console", u"Full"}; },
-     [] { return uint32_t(full_engine_sound); },
-     [](uint32_t i) { full_engine_sound = i != 0; }},
+    {u"Engine Samples", u"Console or Full samples: next race. Extras: Full with the synth's pops over them. Synth: made live.",
+     [] { return Choices{u"Console", u"Full", u"Full + Extras", u"Synth"}; },
+     [] { return engine_synth ? 3u : engine_extras ? 2u : uint32_t(full_engine_sound); },
+     [](uint32_t i) {
+         full_engine_sound = i != 0, engine_extras = i == 2, engine_synth = i == 3;
+     }},
+    {u"Synth Pops", u"Synth only: crackle and bangs off the throttle.",
+     [] { return Choices{u"Off", u"Half", u"Normal", u"Double"}; },
+     [] { return Nearest(kSynthLevel, synth_pops); },
+     [](uint32_t i) { synth_pops = kSynthLevel[i]; }},
+    {u"Synth Pops Echo", u"Synth only: how much the street answers pops and barks.",
+     [] { return Choices{u"Off", u"Half", u"Normal", u"Big"}; },
+     [] { return Nearest(kSynthEcho, synth_echo); },
+     [](uint32_t i) { synth_echo = kSynthEcho[i]; }},
+    {u"Synth Whine", u"Synth only: turbo whine and supercharger.",
+     [] { return Choices{u"Off", u"Half", u"Normal", u"Double"}; },
+     [] { return Nearest(kSynthLevel, synth_whine); },
+     [](uint32_t i) { synth_whine = kSynthLevel[i]; }},
+    {u"Synth Brightness", u"Synth only: how bright the exhaust is.",
+     [] { return Choices{u"Dull", u"Normal", u"Bright"}; },
+     [] { return Nearest(kSynthBright, synth_brightness); },
+     [](uint32_t i) { synth_brightness = kSynthBright[i]; }},
     {u"Your Engine", u"Your car's engine against the rest of the mix. Console is the game's own level.",
      [] { return Choices{u"Console", u"+3 dB", u"+6 dB", u"+9 dB"}; },
      [] { return Nearest(kPlayerEngine, player_engine); },
@@ -483,7 +455,39 @@ const std::vector<Row> kSound = {
      [] { return uint32_t(street_reverb); },
      [](uint32_t i) { street_reverb = i != 0; }},
 };
+
+// the Game page and the Audio page together hold more rows than the menu shows (ten): on the Mac the audio ones are
+// their own page, elsewhere (where the landing page has no room for another) the main ones follow the game's own
+const std::vector<Row> kGame = [] {
+    std::vector<Row> rows = {
+    {u"Race Frame Rate", u"Next start. Same physics. Above 60, busy streets can dip.",
+         [] { return Choices{u"30", u"60", u"90", u"120", u"144"}; },
+         [] { return Nearest(kRaceFps, race_fps); },
+         [](uint32_t i) {
+         race_fps = kRaceFps[i];
+         RaiseFrameCap();
+     }},
+        {u"Draw Distance", u"How far the race cameras see. Next race on.",
+         [] { return Choices{u"50%", u"75%", u"100%", u"150%", u"200%", u"300%", u"400%"}; },
+         [] { return Nearest(kDraw, draw_distance_percent); },
+         [](uint32_t i) { draw_distance_percent = kDraw[i]; }},
+        {u"Field of View", u"The race cameras' view, percent of the console's.",
+         [] { return Choices{u"75%", u"90%", u"100%", u"110%", u"125%", u"150%"}; },
+         [] { return Nearest(kFov, fov_percent); },
+         [](uint32_t i) { fov_percent = kFov[i]; }},
+        {u"Xbox Live DLC", u"Cities and cars from your packs. At the next start.", OnOff,
+         [] { return uint32_t(dlc); },
+         [](uint32_t i) { dlc = i != 0; }},
+        {u"Language", u"At the next start, which copies the game's files again.",
+         [] { return Choices{u"English", u"Japanese", u"Deutsch", u"Français", u"Español", u"Italiano", u"Korean", u"Chinese"}; },
+         [] { return std::clamp<uint32_t>(app::Get().language, 1, 8) - 1; },
+         [](uint32_t i) { app::Get().language = i + 1; }},
+    };
+#ifndef __APPLE__
+    for (size_t i : {0, 1, 2, 7, 8}) rows.push_back(kAudio[i]);
 #endif
+    return rows;
+}();
 
 const std::vector<Row> kControls = {
     {u"Keyboard", u"The keyboard plays as controller 1.", OnOff,
@@ -563,10 +567,10 @@ const Section kSections[] = {
     {u"Performance", u"Render scale, frame cap, latency and renderer.", &kPerformance},
 #endif
     {u"Display", u"Monitor, display mode, resolution and aspect ratio.", &kDisplay},
-    {u"Game", u"Frame rate, draw distance, language and more.", &kGame},
 #ifdef __APPLE__
-    {u"Sound", u"Speakers, engines, Doppler and reverb.", &kSound},
+    {u"Audio", u"Speakers (5.1), engine sound, synth, Doppler and reverb.", &kAudio},
 #endif
+    {u"Game", u"Frame rate, draw distance, language and more.", &kGame},
     {u"Controls", u"Keyboard and controller.", &kControls},
 #ifndef __APPLE__  // no steering wheels on the Mac yet
     {u"Wheel", u"Rotation, lock, dead zone and force feedback.", &kWheel},

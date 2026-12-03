@@ -13,7 +13,7 @@ void InstallDrawFilter();  // src/game/draw_filter.cpp
 namespace pgr2 {
 extern bool skip_intro, hide_hud, dlc, cpu_car_shadows, menus_4x3, smoke_physics, smoke_lighting, cone_lighting,
     flags_always_wave, engine_distortion, engine_distortion_smooth, street_reverb,
-    full_engine_sound;
+    full_engine_sound, engine_synth, engine_extras;
 extern uint32_t fov_percent, draw_distance_percent, car_detail, object_distance_percent;
 extern bool mirror_light_pool, mirror_detail, full_textures, tree_detail, planar_water, car_reflections, cars_in_reflections, traced_reflections;
 extern uint32_t reflection_far, reflection_range, traced_range, traced_ray;
@@ -31,6 +31,8 @@ std::vector<achievements::Def> AchievementSet();    // src/game/achievement_set.
 void WheelFeel(input::WheelFeel& feel);             // src/game/wheel_feel.cpp
 float MusicLevel();                                 // src/game/hooks.cpp
 float PlayerEngineLevel(uint32_t bin);              // src/game/hooks.cpp
+float EngineSynthDryLevel(uint32_t bin);            // src/game/engine_synth.cpp
+void EngineSynthSource(app::FxSource& bin);         // src/game/engine_synth.cpp
 bool DspEffect(uint32_t effect, int32_t* state, uint32_t words, float* samples, uint32_t frames);  // src/game/dsp_effects.cpp
 void FxSend(uint32_t effect, int32_t* state, uint32_t words, uint32_t voice, float* samples, uint32_t frames);
 }
@@ -99,6 +101,8 @@ void Init() {
     if (const char* e = std::getenv("PGR2_DOPPLER"); e) pgr2::doppler = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_DSP_FX"); e) pgr2::engine_distortion = *e != '0', pgr2::engine_distortion_smooth = *e == '2';
     if (const char* e = std::getenv("PGR2_FULL_ENGINE"); e) pgr2::full_engine_sound = *e != '0';
+    if (const char* e = std::getenv("PGR2_ENGINE_SYNTH"); e) pgr2::engine_synth = *e != '0';
+    if (const char* e = std::getenv("PGR2_ENGINE_EXTRAS"); e) pgr2::engine_extras = *e != '0';
     if (const char* e = std::getenv("PGR2_PLAYER_ENGINE"); e) pgr2::player_engine = uint32_t(std::atoi(e));
     if (const char* e = std::getenv("PGR2_SMOKE_PHYSICS"); e) pgr2::smoke_physics = *e == '1';
     InstallDrawFilter();  // after the options: the DLC setting picks its part
@@ -145,6 +149,9 @@ uint32_t smoke_density = 300;     // tyre smoke particles a wheel, percent of th
 uint32_t doppler = 100;           // Doppler, percent of real Doppler for the cars; 0 the game's own, milder (src/game/doppler.cpp)
 bool engine_distortion = true;    // the DSP image's engine distortion on the FX-in engines (src/game/dsp_effects.cpp)
 bool full_engine_sound = true;    // every car's engine from its uncompressed samples, whatever the field (src/game/sound_banks.cpp)
+uint32_t synth_pops = 100, synth_whine = 100, synth_brightness = 100, synth_echo = 100;  // the synth's character, percent (src/game/engine_synth.cpp)
+bool engine_extras = false;       // the recorded loops with the synth's pops, burble, limiter, bark and blow off over them
+bool engine_synth = false;        // every car's engine made by the synth, tuned to that car (src/game/engine_synth.cpp)
 uint32_t player_engine = 3;       // the player's engine, dB over the console's level, 0 to 12 (src/game/hooks.cpp PlayerEngineLevel)
 bool street_reverb = false;       // the reverb shaped by the street around the listener (src/game/street_reverb.cpp)
 bool engine_distortion_smooth = false;  // that distortion gentler, each engine layer softly saturated (dsp_effects.cpp)
@@ -255,6 +262,18 @@ const app::GameInfo app::kGame = {
                  "On by default: the engine's console distortion (the DSP's filter, hard clip and filter); off plays the engine clean through the same route; at once."},
                 {"full_engine_sound", &pgr2::full_engine_sound, nullptr, "Full engine sound",
                  "On by default: every car's engine from its uncompressed sounds (the console only yours, in races of up to 4 cars; about 1.1 MB more memory a car); off as the console; from the next race."},
+                {"engine_synth", &pgr2::engine_synth, nullptr, "Synth engines",
+                 "Off by default: on, every car's engine is made live by a synthesiser tuned to that car, in place of its recorded loops; experimental; at once."},
+                {"engine_extras", &pgr2::engine_extras, nullptr, "Synth extras over the samples",
+                 "Off by default: on (with the synth off), the engine stays the recorded loops, with the synth's pops, burble, limiter, bark and turbo blow off over them; at once."},
+                {"synth_pops", nullptr, &pgr2::synth_pops, "Synth pops and burble (%)",
+                 "100 by default: how much the synth crackles and bangs off the throttle, 0 none, up to 200; at once."},
+                {"synth_whine", nullptr, &pgr2::synth_whine, "Synth turbo and blower whine (%)",
+                 "100 by default: the synth's turbo whine and supercharger, 0 none, up to 200; at once."},
+                {"synth_echo", nullptr, &pgr2::synth_echo, "Synth pops echo (%)",
+                 "100 by default: how much more the street's echo answers the synth's pops and barks than its steady engine; 0 none, up to 300; at once."},
+                {"synth_brightness", nullptr, &pgr2::synth_brightness, "Synth brightness (%)",
+                 "100 by default: how bright the synth's exhaust is, 50 to 150; at once."},
                 {"player_engine", nullptr, &pgr2::player_engine, "Your engine (+dB)",
                  "3 by default, 0 the console's level: your car's engine louder against the other cars and the rest of the mix, up to 12 dB; at once."},
                 {"street_reverb", &pgr2::street_reverb, nullptr, "Street reverb",
@@ -303,4 +322,6 @@ const app::GameInfo app::kGame = {
     .menu = pgr2::Menu,  // the Recomp page's sections, shown by the settings window too (src/game/settings_entry.cpp)
     .fill_follows_live = true,  // its views are reshaped when that changes in play (hooks.cpp Reshape)
     .sender_level = pgr2::PlayerEngineLevel,  // Your Engine: the player's engine louder
+    .sender_dry_level = pgr2::EngineSynthDryLevel,  // Engine Samples: Synth also takes the loops' direct copy out
+    .fx_source = pgr2::EngineSynthSource,  // and goes into the engine bins before their effect
 };

@@ -151,9 +151,12 @@ audio::Street Model(const Street& s, float pan) {
     const float w = std::clamp(s.width, 4.0f, 2 * kFar);
     const float h = covered ? s.ceiling + 1.5f : 0.5f * (s.h_near + s.h_far);
     const float enclosed = covered ? 1.0f : std::clamp((1 - open - 0.15f) / 0.45f, 0.0f, 1.0f);
-    out.decay = covered ? std::clamp(2.2f + 0.04f * w, 2.5f, 3.5f) : std::clamp(0.4f + 1.2f * enclosed * std::min(h / 30, 1.0f), 0.35f, 1.6f);
+    // a canyon of high rises (facades over 30 m) rings longer still, up to 2.4 s at 70 m, and a little louder
+    const float tall = covered ? 0.0f : enclosed * std::clamp((h - 30) / 40, 0.0f, 1.0f);
+    out.decay = covered ? std::clamp(2.2f + 0.04f * w, 2.5f, 3.5f)
+                        : std::clamp(0.4f + 1.2f * enclosed * std::min(h / 30, 1.0f) + 0.8f * tall, 0.35f, 2.4f);
     out.decay_hf = covered ? 0.6f : 0.8f;
-    out.reverb = int32_t(covered ? -600 : -2600 + 1400 * enclosed);
+    out.reverb = int32_t(covered ? -600 : -2600 + 1400 * enclosed + 400 * tall);
     out.reverb_delay = std::clamp(out.taps ? out.delay[0] + 0.01f : 0.03f, 0.01f, 0.1f);
     return out;
 }

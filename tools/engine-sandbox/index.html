@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine sound sandbox</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #d9480f; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 0 auto; padding: 16px; max-width: 1000px; }
+  h1 { font-size: 19px; margin: 0 0 2px; } h2 { font-size: 14px; margin: 0 0 8px; }
+  .note { opacity: .7; margin: 0 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  section { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  label.row { display: grid; grid-template-columns: 105px 1fr 62px; gap: 8px; align-items: center; margin: 3px 0; }
+  label.row select { grid-column: 2 / 4; }
+  output { text-align: right; font-variant-numeric: tabular-nums; }
+  button, select { font: inherit; padding: 5px 10px; }
+  button.on { background: var(--accent); color: #fff; border: 1px solid var(--accent); border-radius: 5px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+  .scroll { overflow-x: auto; }
+  td input[type=number] { width: 70px; } td button { padding: 1px 6px; font-size: 12px; } td select { padding: 1px; font-size: 12px; }
+  td.file { max-width: 220px; overflow-wrap: anywhere; }
+  #layers label { display: grid; grid-template-columns: 20px minmax(0, 1fr) 150px; gap: 6px; font-size: 12px; }
+  #rpmText { font-size: 30px; font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  td, th { padding: 2px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  input[type=file] { max-width: 190px; font-size: 11px; }
+</style>
+<h1>Engine sound sandbox</h1>
+<p class="note">Separate from the game. “Game loops” plays your disc's loops with the car's own pitch and volume curves.
+It is not the full in-game sound (no 3D, filters, reverb or load mixing). “Synth” plays no recorded engine sound; tuning only adjusts its tone and level to the game loops.</p>
+
+<section>
+  <div class="bar">
+    <button id="start">Start sound</button>
+    <select id="car" aria-label="Car"></select>
+    <span id="carInfo"></span>
+  </div>
+  <div class="bar" role="group" aria-label="Sound source">
+    <button data-source="game" class="on">Game loops</button>
+    <button data-source="synth">Synth</button>
+    <button data-source="mod">Mod loops</button>
+    <button data-source="both">Both</button>
+    <span>(key A steps through game, mod loops if loaded, synth)</span>
+    <strong id="sourceNote" role="status"></strong>
+  </div>
+  <div class="bar">
+    <span id="rpmText">900</span> rpm · gear <span id="gearText">N</span>
+    <button id="auto">Run through the gears</button>
+    <button id="sweep">Slow rev sweep</button>
+    <span>Hold Space or ↑ to drive, B to brake</span>
+  </div>
+  <label class="row">Revs<input type="range" id="revs" min="0.1" max="1" step="0.001" value="0.13"><output></output></label>
+  <label class="row">Throttle<input type="range" id="throttle" min="0" max="1" step="0.01" value="0"><output></output></label>
+  <canvas id="scope" width="1000" height="150" aria-label="Spectrum of what is playing"></canvas>
+</section>
+
+<div class="grid">
+  <section>
+    <h2>Synth engine</h2>
+    <label class="row">Model<select id="model"><option value="detailed">Detailed (new)</option><option value="basic">Basic (old)</option></select></label>
+    <label class="row">Engine<select id="layout"></select></label>
+    <label class="row">Aspiration<select id="aspiration"></select></label>
+    <label class="row">Exhaust echo<select id="response"></select></label>
+    <label class="row">Echo amount<input type="range" id="wet" min="0" max="1" step="0.01" value="0.7"><output></output></label>
+    <label class="row">Own echo WAV<input type="file" id="responseFile" accept=".wav,audio/wav"></label>
+    <div id="synthSliders"></div>
+    <p class="note">* Controls for the audio stages adapted from Engine Simulator. Detailed model only.</p>
+    <div class="bar"><button id="resetSynth">Reset to this car</button><button id="copy">Copy settings</button><span id="copied"></span></div>
+  </section>
+  <div><section>
+    <h2>Tune to this car</h2>
+    <label><input type="checkbox" id="tuned" checked> Use tuning from this car's game loops (detailed synth)</label>
+    <label class="row">Strength<input type="range" id="strength" min="0" max="1" step="0.01" value="0.8"><output></output></label>
+    <label><input type="checkbox" id="retune" checked> Tune again when the synth changes</label>
+    <div class="bar"><button id="tune">Tune now</button><button id="matchPitch">Estimate pitch from loops</button></div>
+    <p class="note" id="tuneText"></p>
+    <p class="note" id="pitchText"></p>
+  </section>
+  <section>
+    <h2>Mix and effects</h2>
+    <label class="row">Volume<input type="range" id="master" min="0" max="1" step="0.01" value="0.5"><output></output></label>
+    <label class="row">Synth level<input type="range" id="synthLevel" min="0" max="2" step="0.01" value="1"><output></output></label>
+    <label class="row">Game loop sets<select id="sets">
+      <option value="both">Both sets together</option><option value="A">Set A only</option><option value="B">Set B only</option>
+      <option value="throttle">A to B with throttle (a guess)</option></select></label>
+    <label class="row">Clip distortion<input type="range" id="clip" min="1" max="8" step="0.1" value="1"><output></output></label>
+    <p class="note">1 = off. A rough stand-in for the game's engine distortion, applied to both sources.</p>
+  </section></div>
+</div>
+
+<section>
+  <h2>Car mods (a mod bank, or your own folder of WAVs)</h2>
+  <p class="note"><b>A mod bank</b> listed when the server started plays with the layers, rev ranges, recorded revs and
+  volume curves stored in it (unprotected 16-bit banks only; its effects are not applied). Or use <b>a folder</b> of loops <b>already extracted</b> to audio files, for example from a car mod you may use.
+ Give each loop its revs; the page blends them itself (not as the mod
+  does), by revs and, where the files say so, on / off throttle. A free download does not by itself allow reuse:
+  check the mod's terms. All of it stays on this machine. For a folder, the browser
+  remembers file names and your table settings.</p>
+  <div class="bar" id="bankBar" hidden>
+    <label>Mod bank <select id="bankPick"></select></label>
+    <button id="bankLoad">Load bank with its own mix</button>
+  </div>
+  <div id="bankControls" hidden>
+    <label class="row">Listen angle<input type="range" id="angle" min="0" max="180" step="5" value="0"><output></output></label>
+    <p class="note">The bank's own “event cone angle” fade; outside view only. Untick layers to hear them apart.</p>
+    <div id="layers"></div>
+  </div>
+  <div class="bar">
+    <label>Folder <input type="file" id="modFolder" webkitdirectory></label>
+    <label>or files <input type="file" id="modFiles" multiple accept="audio/*,.wav"></label>
+  </div>
+  <div class="bar">
+    <label>Listen from <select id="modView"><option value="ext">Outside the car</option><option value="int">Inside the car</option><option value="any">All files together</option></select></label>
+    <label><input type="checkbox" id="modMatch" checked> Match overall loudness to the game loops</label>
+    <button id="modClear">Remove mod loops</button>
+  </div>
+  <p class="note" id="modText">Nothing loaded.</p>
+  <div class="scroll"><table id="modTable" hidden><thead><tr><th>Use</th><th>File</th><th>Revs (rpm)</th><th>Find revs</th><th>Throttle</th><th>Heard from</th><th>Now</th><th>Check</th></tr></thead><tbody id="modRows"></tbody></table></div>
+</section>
+
+<section>
+  <h2>Try your own loops</h2>
+  <p class="note">Replace any loop with a WAV file; it keeps the game's curves, as a bank replacement in the game would.
+  Use a seamless, steady-rpm loop at the same pitch as the one it replaces. Files stay in this browser tab.</p>
+  <div class="bar"><button id="restore">Restore all game loops</button></div>
+  <table><thead><tr><th>Wave</th><th>Set</th><th>Pitch 1.0 at</th><th>Heard from – to</th><th>Now</th><th>Solo</th><th>Your WAV</th></tr></thead><tbody id="slots"></tbody></table>
+</section>
+<script type="module" src="app.js"></script>
+</html>

@@ -25,6 +25,7 @@
 #include <unordered_map>
 
 #include "app/app.h"
+#include "engine_synth.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
 
@@ -97,8 +98,24 @@ uint64_t g_time[kEngines];
 
 }  // namespace
 
+// the layers before their saturation, by effect, since they were last asked (audio thread): the loudest one's mean
+// square, and all of theirs summed
+static double g_layer_loudest[kEngines], g_layer_total[kEngines];
+void SmoothLayerLevels(uint32_t effect, float& loudest, float& total) {
+    loudest = total = 0;
+    if (effect >= kEngines) return;
+    loudest = float(std::sqrt(g_layer_loudest[effect])), total = float(std::sqrt(g_layer_total[effect]));
+    g_layer_loudest[effect] = g_layer_total[effect] = 0;
+}
+
 void FxSend(uint32_t effect, int32_t* st, uint32_t words, uint32_t voice, float* x, uint32_t frames) {
     if (effect >= kEngines || words < kWords || !engine_distortion || !engine_distortion_smooth) return;
+    if (voice != ~0u && frames) {  // a loop's (the synth's own layer is voice ~0)
+        double energy = 0;
+        for (uint32_t i = 0; i < frames; i++) energy += double(x[i]) * x[i];
+        g_layer_loudest[effect] = std::max(g_layer_loudest[effect], energy / frames);
+        g_layer_total[effect] += energy / frames;
+    }
     Biquad f1;
     f1.Set(st + 8);
     Layer& L = g_layers[(uint64_t(voice) << 3) | effect];
@@ -123,7 +140,8 @@ void FxSend(uint32_t effect, int32_t* st, uint32_t words, uint32_t voice, float*
     }
 }
 
-bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
+// the console's effect (or nothing, with it off) on an engine bin
+static bool ConsoleEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
     if (effect >= kEngines || words < kWords || !engine_distortion) return false;
     // its first run sets g, until the title writes it (the code at 0x05: bset #0 of the flags, word 7 = 0x370000)
     if (!(st[4] & 1)) {
@@ -187,6 +205,16 @@ bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t 
         if (g_time[effect] - flushed >= 48000) flushed = g_time[effect], std::fflush(log);
     }
     g_time[effect] += frames;
+    return true;
+}
+
+// effect n works engine bin 11 + n, which is car n's. With the engine synth on, the synth is already in the bin
+// (GameInfo::fx_source), so it goes through the same effect as the loops
+bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
+    const bool worked = ConsoleEffect(effect, st, words, x, frames);
+    const bool added = EngineSynthExtras(effect, x, frames);
+    if (!EngineSynthPlaying(effect)) return worked || added;
+    EngineSynthAfterEffect(effect, x, frames);
     return true;
 }
 

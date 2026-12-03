@@ -2,6 +2,118 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-03 - audio: Full + Extras audible again, added after the distortion (built; not heard)
+- Reported: no extras heard after the crackle fix. The held peak (0.9) was added to the bin before the effect, where the
+  saturated loops are about 1.0 rms with peaks near 2: buried.
+- The extras are now added after the effect (`EngineSynthExtras`, from `DspEffect`), peak 4x the loops' rms there, at
+  most 0.9, so they are neither buried nor clipped; their copy beside the bin raised with it.
+- Muted five-demo replay, extras with Smooth: no traps; loops after the effect about 0.2 rms, extras' peaks to 0.9.
+- Next: listen.
+
+## 2026-12-02 - audio: crackle and metallic noise in Full + Extras fixed (built; not heard)
+- Reported by ear after a race in Full + Extras with Smooth distortion. Cause, measured offline on the extras' path:
+  the pops reached 11 to 21 times full scale and were squared off by the guard and the bin's saturation; and Smooth's
+  saturation, which drives a block to the loops' layer level, drove the near-silent extras up to 20 times, flattening
+  about 60% of the loud blocks.
+- Extras now skip that saturation; their level and peak follow the loops (peak at most 0.9, held by turning down, not
+  clipping); less impulse response (0.3) and equaliser (0.35) on them; the pops' noise low passed (2.4 kHz, with Synth
+  Brightness) and slightly longer (`pop_tone`, off in the sandbox: parity holds); burble pops 1.6x, were 2.5x (also in
+  Synth mode); their reverb send 1.4, was 2.
+- Muted five-demo replay, extras with Smooth: no traps or non-numbers, engine bin after the effect peaks 0.54.
+- Next: listen.
+
+## 2026-12-01 - audio: Full + Extras, and an Audio page in the F1 menu (built; not heard)
+
+- Engine Samples now Console / Full / Full + Extras / Synth (`engine_extras`, `PGR2_ENGINE_EXTRAS=1`). Full + Extras keeps the recorded loops as they are and adds the synth's extras over them: `Params::extras_only` in the core silences the steady engine (firing, intake, valve gear, gear whine, turbo and blower whine) and leaves the lift-off pops, burble bangs, limiter pops, throttle bark and the turbo blow off. In `EngineSynthSource` they are added to the bin (not mixed in place of it), the loops' direct copy stays, and the level is the loops' own (1.5 x clamp(rms / 0.4, 0.4, 1.6)). Standalone: steady rms 0 under power, 0.04 with peaks near 1.0 after lift-off. Level to tune by ear.
+- The Game page had 14 rows and the menu shows ten (the rest are cut), so my added audio rows had pushed Reverb, Xbox Live DLC and Language off it. A new Audio page (Mac) holds Doppler, Engine Distortion, Engine Samples, Synth Pops, Pops Echo, Whine, Brightness, Your Engine and Reverb; Game is back to five rows. Elsewhere (landing page full) five of the audio rows follow the game's own on the Game page.
+- Checked: a muted demo run with extras on. Not heard.
+
+## 2026-12-01 - audio: lift-off pops and burble much stronger (built; not heard)
+
+User heard no pops or crackles from the player's NSX or F355. Standalone lift-off from 7000 rpm: rms 0.017 plain against 0.0296 with pops, peaks 0.40 against 0.35: too weak and too rare to stand out. Lift-off pops now 2.5x the size and 2x as likely, burble bangs 2.6-4.0 (were 1.2-1.8) and 1.7x as likely, with the burble on (the limiter's pops unchanged). Now rms 0.045, peaks about 1.0. Plain path unchanged (parity). Not heard.
+
+## 2026-12-01 - audio: four cars' engines decided by the game's 2003 date (built; not heard)
+
+User's rule: the model nearest the game's 2003 release, top of its range. S4 the B6 4.2 L V8 (redline 6800); Mini the Cooper S, a supercharged 1.6 L i4 (6800, sc); Elise 111R and Exige S2, the Toyota 2ZZ-GE (8500). `engines.js`, retuned (`node pretune.mjs`), ENGINES.md updated. Spider, CC_VBS and Feroce still unknown.
+
+## 2026-12-01 - audio: engines corrected and retuned; reverb ducking, tall-street tails, cabin sound, per-car grit (built; not heard)
+
+- Engines: F40 and 288 GTO cross-plane, F512 M flat-12 (new layout), Iceni a turbo diesel V8 (new layout and style), KZ1 a two-stroke (new layout: fires every revolution), Clio V6 redline 7000 (`engines.js`); all 103 cars retuned (`node pretune.mjs`, the .inc rewritten; parity passes). ENGINES.md updated.
+- Reverb: SDK `FxSource::reverb_scale` lets the synth duck the steady engine's own reverb under a pop (up to 0.6 x the Synth Pops Echo level); streets over 30 m high ring up to 2.4 s (was 1.6) and 4 dB louder at 70 m (`street_reverb.cpp`; shorter streets unchanged).
+- Cabin sound: the synth is told the camera's distance from the car (`doppler.cpp`: listener to source), and inside it (under about 3 m; 0 over 5 m, glided) mutes the exhaust (one pole 1800 Hz, 35% quieter) and brings up the intake and machinery (x2.2). The level still follows the loops, so only balance and tone change. Distances not measured in a race: if a view is wrong, the 5 m and 2 m in `Render`.
+- Per-car grit: each style's `sat` scales how hard Smooth distortion drives it (modern road 0.7 to kart 1.5); the Console hard clip is the game's own and is not changed.
+- Checked: muted five demo run, parity. Not heard.
+
+## 2026-12-01 - audio: effects grouped by style, pops echo in the street, engine reference (built; not heard)
+
+- The style table (`StyleOf`) now also sets intake bark, harshness under load, gear whine, valve gear and whine (turbo or blower) per style; `Params::valve` is new. Supercharged cars' whine x1.3.
+- The street answers pops: SDK `FxSource::beside_reverb` (reverb only, at the direct copy's send), and the synth finds its sudden sounds (fast level over 1.5x the slow level) and sends them there at 2x, so pops and barks echo off the facades more than the steady engine does. Setting Synth Pops Echo (Off, Half, Normal, Big; `synth_echo`). Not built: ducking the steady engine's reverb under a pop (needs a per-sound reverb gain), longer tails in tall streets (street_reverb.cpp constants).
+- `tools/engine-sandbox/ENGINES.md`: the real engine of each car against the synth's layout, redline and induction, with confidence; the mismatches to fix (F40 and 288 GTO cross-plane, F512 M flat-12, Iceni diesel, KZ1 two-stroke, Clio V6 redline).
+- Checked: a muted run of the five demos with the synth on: no traps or non-numbers, each car's style logged. Not heard.
+
+## 2026-12-01 - audio: a more aggressive, more realistic synth (built; not heard)
+
+Core (`engine_synth_core.h`, new `Params`, all off by default so `node parity.mjs` still passes): a fuel cut at the redline (random 30-70 ms cuts, each with a pop of random size, then 20-60 ms of fuel back; not a steady cut), an intake bark when the throttle is thrown open, harsher exhaust under load (`edge`), gear whine and more valve gear noise (`mech`), burble (unburnt fuel banging after lifting off, scaled by how hot the engine was) and a fluttering turbo blow off. Standalone check: finite output; limiter 20 ms level range 0.02-0.07 (plain 0.06-0.08); lift-off level 0.023 against 0.018; direct level at a throttle slam 0.012 against 0.010.
+Game (`engine_synth.cpp`): each car's character from its layout, revs and a fixed difference from its name (roughness, growl, sharpness; more pops and burble for turbo and supercharged cars). New settings Synth Pops, Synth Whine, Synth Brightness (Recomp > Game; `synth_pops`, `synth_whine`, `synth_brightness`, percent, applied at once).
+Limiter styles per car (`StyleOf` in `engine_synth.cpp`, all 103 cars named): racing, classic, sport, modern road (soft ignition cut, dull flutter), turbo (bangs, anti lag), kart, rotary, high revving four, exotic, V8 muscle, boxer; each sets the cut rate, the firing left in a cut, the pop size, pops and burble. The log line for each car names its style. The groupings are my judgement of how each car would sound, not data.
+Not done: cabin perspective (no camera view reaches the audio code yet) and a per-car saturation level (the Smooth distortion's amount is still one value for all cars). Not heard by anyone; the cut-out fix (9d795c0) is also still unheard.
+
+## 2026-12-01 - audio: synth level follows loud loops off the throttle (built; not heard, replay not usable)
+
+User report: the engine sound cut out after unpausing. A muted replay with `PGR2_ENGINE_SYNTH_LOG=2` (per-block gain, mix, loops, synth) showed no mix drop to zero, but at about 247-249 s the game's loops stayed loud (0.65-0.83) while the synth's throttle read 0, so the synth fell to its lift-off level (post-effect about 0.012 against 0.2 before). The level followed the loops only with throttle over 0.7.
+Fix (`engine_synth.cpp`): off the throttle, the level also follows the loops, quickly (tau 0.15 s), whenever they are over twice what the synth predicts. Under throttle it is as before (tau 0.5 s). Also seen: the first level after a restart is measured while the loops fade in (7.0 and 5.9 at idle, 1.1 under throttle), not changed.
+Not verified: later replays ended after 8 s and 108 s (window closed), so the fix is untested in a replay. Next: the user listens, including after unpausing.
+
+## 2026-12-01 - audio: the synth goes through the sample engines' effects (built; this version not heard)
+- The user played an 8 car race on the first version (their saves and settings copied: Smooth distortion, Your Engine
+  +9 dB, Street reverb): the other cars sounded good, their own a little quiet, the turbo whine a little synthetic;
+  asked that the synth get the samples' distortion, reverb, echo and Doppler. Then: keep the whine, tune it later.
+- That session's recordings: no crash or NaN; synth typically within 0.4 dB of the console's bin level on all 8 cars;
+  no silent gap in the mix; 290 full-scale samples; one mixer lock hold of 14.7 ms (cause not established; the
+  capture was writing on that thread); synth blocks at most 0.34 ms a car. Hitches of 20 and 31 s at loading and many
+  of 0.4-3 s in the race were shader compiles (the copied metal cache was dropped by this build's generators).
+- What the first version missed: each loop's own low pass (on in 4908 of 4909 listed engine voices), the distortion,
+  the loops' direct copy to speakers and reverb (muted, nothing in its place), and Doppler on anything but pitch.
+- Now the synth goes into the engine bin **before** the effect (sdk `GameInfo::fx_source`): loudest loop's low pass
+  and EQ run on it, Console / Smooth / Off distortion as for the loops (Smooth: one more saturated layer, driven as
+  the loudest loop), the direct copy at the senders' levels, and Doppler by playing the whole synth faster or slower.
+  Level matched before the effect. The player's synth +3 dB after the effect. Whine kept; 103 cars tuned again.
+- Fixed before commit: a dropped sample per block in the Doppler read; Smooth's boost counted twice in level; with
+  Smooth, the direct copy taken from the saturated level (a whole run at full scale, -3 dBFS mix).
+- Evidence (Mac, muted): parity.mjs passes, Doppler read within 0.0001 of an exact tone at 0.5 to 2x. In-car replay,
+  last 100 s, synth against loops: bins before the effect within 0.8 dB; after it, Smooth -0.8..+1.4 dB (the player
+  +2.3 with the boost), Console -4.5..-0.6 (player +1.2; the two quietest on bins 15, 16); whole mix within 0.3 dB
+  both ways; full scale samples 28 / 25 (Smooth), 101 / 74 (Console). Switching every 5 s and all five demos
+  (Smooth) to their ends, no crash or NaN, mixer lock held at most 1.2 ms of 5.33 in the demos.
+- Not checked: heard; reverb and Street reverb only by their route (the same FX-in and direct sends), not measured;
+  pause, split screen, Windows, smoke.sh. The game's own turbo sounds play beside the synth's whine.
+- Next: the user listens; tune the whine.
+
+## 2026-11-30 - audio: the engine synth in the game, every car pre-tuned (built; not heard)
+- Asked: port the sandbox's synth to C++ and put it in the game, tuned beforehand for every car (Windows not needed).
+  Recomp > Game > Engine Samples now Console / Full / **Synth** (setting engine_synth, off by default,
+  `PGR2_ENGINE_SYNTH=1`; Synth changes at once, Console / Full from the next race). `src/game/engine_synth*`;
+  main merged into the branch first (sdk c38f193), sdk change on branch engine-synth (sender_dry_level).
+- Learned (muted in-car replay, probes and an FX-in capture): engine bin 11 + n is car n's; only that car's engine
+  bank sends to it; some engine voices also play dry beside it; the RPM input (audio object +0x310, value +8) is the
+  engine's rpm / 10,000. The sandbox had taken revs 1.0 as each car's redline: its synth was off pitch (F355 about 3
+  semitones flat). Fixed; tone difference after tuning 3.7 -> 2.2 dB, and the pitch estimate's edge cases 41 -> 0.
+- C++ = JavaScript: parity.mjs, 13 engine types, differences over 200 dB under the signal (echo over 130 dB).
+  pretune.mjs tuned 103 cars (F360 and 966Turbo as their nearest) into engine_synth_cars.inc: balance numbers, no audio.
+  "default" and DLC cars keep the game's sound.
+- In game: synth after the console's effect (not through its clip), silent when the loops are, level followed from the
+  console's while on throttle; the loops' dry copy faded out. Costs inside the mixer's callback: about 55-75 us a car
+  a 256 frame block on this M4 Pro; DSOUND lock held up to 2.0 ms of 5.33 (0.4 without it, one run).
+- Evidence (Mac, muted): in-car replay and all five demos with the synth to their ends, 17 car set-ups all tuned, no
+  crash, fatal line or NaN; demos' synth level against the console's median -0.3 dB (10th-90th -2.6..+0.4). Capture:
+  dry gain 0 while the synth plays. Switching every 5 s (FLIP test): 22 switches a bin, steps and peaks near them no
+  larger than elsewhere, after fixing a loud start (level measured on empty pipes; now 150 ms unheard first). In-car
+  mix, last 110 s: -16.2 dBFS against -14.4 with the loops; samples at full scale 15 against 110.
+- Not checked: heard by anyone; the menu row on screen; pause, split screen, 8 cars, Smooth distortion with it, a
+  live race (replays only), Windows, smoke.sh. Known: tuned to the clean loops, so brighter and peakier than the
+  distorted engine heard before; the game's per loop low pass and EQ filters do not shape it; engine types are guesses.
+- Next: the user listens; tune to the distorted sound if it is too bright.
+
 ## 2026-11-30 - Street reverb no longer crashes the game at start (branch audio-player-engine)
 - With street_reverb = true in the settings file the game died 0.8 s after starting (SIGSEGV in R32(0x458964) on the
   reverb's thread, two macOS crash reports): the thread's first look, 250 ms in, came before the boot had mapped the
@@ -81,6 +193,59 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   night, a replay of the user's, cars close together or touching, walls or posts inside a box, wheel spin, smoke,
   glass, reflections, shadows under cars, 60 fps, cost. depth_of_field 0 still samples when a debug view is on.
 - Next: stage 2, the blur (velocity, tile maximum, a depth aware gather; a shutter setting), after the depth of field.
+
+## 2026-11-30 - tools: sandbox, silent "Mod loops" fixed
+- Reported: mod loops don't work with Run through the gears. The user's open page had Mod loops selected and the run
+  going with no mod loaded (a reload had cleared it), and nothing said so. With the bank loaded the run worked with
+  real clicks (gears 1-6, sound throughout, no errors).
+- Now Mod loops loads the listed bank itself, with a status line by the buttons. Also fixed: several asks for sound
+  at once (a held Space) could make several audio engines. Muted checks only; not heard.
+
+## 2026-11-30 - tools: sandbox plays a car mod's FMOD bank with its own mix (not heard)
+- Asked: try a downloaded Assetto Corsa F355 pack. Its bank is unencrypted FSB5 PCM16 (89 sounds). The engine
+  layers are named F458, so probably not 355 recordings. Its ui description says "Decrypted by ACTK" (apparently
+  about the car data, which the reader does not touch); the audio's origin and licence are unknown. Local test only:
+  nothing from it is in git, and the path is in the git-ignored `.local/engine-sandbox/mods.txt`.
+- `fmodbank.py` reads placement, autopitch revs, fades and track volume curves for engine_ext / engine_int; the page
+  plays them (11 layers / 93 loops outside, 10 / 80 inside), layers switchable. Curve combination assumed.
+- Evidence: check-bank.mjs passes (steady fade power in the long layers); 61 of 64 loops fit their recorded revs
+  better than 5 wrong values; muted browser run loads 66 sounds in 1.7 s, no console errors. Nobody has listened.
+
+## 2026-11-30 - tools: sandbox car-mod loop importer; revs and throttle sliders fixed (not heard)
+- Asked: an importer for car-mod engine sounds. `tools/engine-sandbox` takes a folder of already-extracted loops
+  (no bank unpacking), reads revs / throttle / view from names, has a table to correct them, and blends them itself
+  (`modbank.js`, check-mod.mjs). Revs guessing is a button only: 7 of 24 right on synth loops of known revs.
+- Fixed: since 94f4015 the Revs and Throttle sliders snapped back on every drag (the slider was redrawn before its
+  value was read). Found by this run's test; checked now with real mouse click and drag in the built-in browser.
+- Evidence (muted): stand-in files rendered by the synth in the page: naming, view filter, on / off throttle, row
+  buttons, remembered settings, remove, no console errors. Not tried with a real mod; nobody has listened.
+
+## 2026-11-30 - tools: sandbox synth v2, per-car tuning, Engine Simulator audio stages (not heard)
+- Asked: better synth (core, then tuning per car), and elements from Engine-Simulator/engine-sim-community-edition.
+  That repo has no source and no licence (the Windows app only; says it is not open source): nothing taken. Taken
+  from the original ange-yaghi/engine-sim (MIT, 85f7c3b, notice in `engine-sim-audio.js`): runner delay and 1/L^2,
+  jitter, multiplicative air noise, derivative mix, impulse response. Not its solver, engines or WAVs (no origin
+  for the WAVs found; none downloaded).
+- New default `synth2.js` (per-cylinder blow-down and runners, two-way collectors, firing variation, 2x rate, no
+  leveller), generated impulse responses or the user's WAV, `tune.js` (16-band EQ and level by revs against the
+  game loops). The old synth stays selectable. Pitch estimate is a manual button (41 of 101 at its search edge).
+- Evidence: check-detailed.mjs passes 13 engine types; tunecheck.mjs on 101 cars: tone difference 7.5 -> 3.7 dB
+  measured (2.7 with estimated pitch), no car worse; muted browser run: controls work, no console errors, tuned
+  level near the game loops'. Tone balance only; nobody has listened.
+
+## 2026-11-30 - tools: engine sound sandbox (separate from the game; not heard)
+- Asked: a sandbox to try engine sounds on the game's cars, apart from the game code. `tools/engine-sandbox`
+  (README there): `python3 tools/engine-sandbox/server.py`, then http://127.0.0.1:8765/. Nothing in the build uses it.
+- Per car it plays the disc's loops with their own pitch and volume curves (read from the ISO in memory; no game audio
+  written), or a new sample-free synth with guessed engine type and redline, and takes the user's own WAV loops.
+- Learned: an engine record in `_PCM.dat` is 0xBC bytes (bank name, wave id, 2-point pitch curve at +0x50, 8-point
+  volume curve at +0x6C); wave = id - the bank's lowest id (+1 for GT40_2002 and Mustang, whose extra ADPCM wave comes
+  first; judged by pitch). Disc-wide, 667 of 1,002 loops' strongest pitch fits their curve this way, 383 shuffled.
+- Corrects the entry below, by that mapping: the single ADPCM wave in Mini, CC_VBS, GT40_2002, Mustang, SL55,
+  SVT_Lightning and XKR is not one the engine records use. Of the records, only RX7's are ADPCM.
+- Checked: `node tools/engine-sandbox/check.mjs` (13 engine types: level, firing pitch); in the built-in browser, muted,
+  all 104 cars loaded (default, F360, 966Turbo have no records read: synth only), source switch, own-WAV replace and
+  restore, drive keys. Not heard, and not compared with the in-game sound.
 
 ## 2026-11-30 - Engine Samples merged into main (not pushed)
 - The user asked. Main (camera blur, engine cut-out watch; sdk 076344a) merged into the branch, both Display page rows
@@ -489,6 +654,8 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
 - Recomp in PGR2's menu (Options > General Options, replacing Screen Center; 2026-11-01, was PC Settings): Windows to confirm
 - Achievements: draft set in ACHIEVEMENTS.md (64, 780 points); runtime built (RA-syntax conditions, pop-up, tab,
   achievements.toml); all 64 live (2026-10-21); the pop-up confirmed on Windows
+- Engine synth (2026-11-30, branch claude/engine-sound-study-adf84e, not in main): Engine Samples > Synth, off by
+  default; macOS muted replays only, not heard
 - System link: works headless (scripts/linktest.sh); Windows to try
 - CPU renderer: near-camera band fixed (2026-10-20)
 - Checks: scripts/smoke.sh before main; scripts/linktest.sh, savetest.sh, soak.sh

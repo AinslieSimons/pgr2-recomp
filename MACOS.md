@@ -47,7 +47,7 @@ harness's `AUDIT=N` through the translator.
 
 ## 5.1 sound
 
-Recomp > Sound > Speakers (settings file `speakers = "auto"` or `"stereo"`; the F1 window's General section too).
+Recomp > Audio > Speakers (settings file `speakers = "auto"` or `"stereo"`; the F1 window's General section too).
 Auto plays the console's 5.1 when the default output has 6 channels or more and its speaker setup names a centre, an
 LFE and a surround pair: a receiver or TV over HDMI, set up in Audio MIDI Setup > select the device > Configure
 Speakers > 5.1 (or 7.1). PGR2 always mixed 5.1 (the console's Dolby Digital setting): the six mix bins go to the
