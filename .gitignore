@@ -34,3 +34,6 @@ settings.toml
 
 # the smoke lab's car model, made from the game (tools/smoke-lab/car_from_scene.py)
 /tools/smoke-lab/local/
+
+# Python caches (they hold local paths)
+__pycache__/
