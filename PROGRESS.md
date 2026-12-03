@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-02 - audio: crackle and metallic noise in Full + Extras fixed (built; not heard)
+- Reported by ear after a race in Full + Extras with Smooth distortion. Cause, measured offline on the extras' path:
+  the pops reached 11 to 21 times full scale and were squared off by the guard and the bin's saturation; and Smooth's
+  saturation, which drives a block to the loops' layer level, drove the near-silent extras up to 20 times, flattening
+  about 60% of the loud blocks.
+- Extras now skip that saturation; their level and peak follow the loops (peak at most 0.9, held by turning down, not
+  clipping); less impulse response (0.3) and equaliser (0.35) on them; the pops' noise low passed (2.4 kHz, with Synth
+  Brightness) and slightly longer (`pop_tone`, off in the sandbox: parity holds); burble pops 1.6x, were 2.5x (also in
+  Synth mode); their reverb send 1.4, was 2.
+- Muted five-demo replay, extras with Smooth: no traps or non-numbers, engine bin after the effect peaks 0.54.
+- Next: listen.
+
 ## 2026-12-01 - audio: Full + Extras, and an Audio page in the F1 menu (built; not heard)
 
 - Engine Samples now Console / Full / Full + Extras / Synth (`engine_extras`, `PGR2_ENGINE_EXTRAS=1`). Full + Extras keeps the recorded loops as they are and adds the synth's extras over them: `Params::extras_only` in the core silences the steady engine (firing, intake, valve gear, gear whine, turbo and blower whine) and leaves the lift-off pops, burble bangs, limiter pops, throttle bark and the turbo blow off. In `EngineSynthSource` they are added to the bin (not mixed in place of it), the loops' direct copy stays, and the level is the loops' own (1.5 x clamp(rms / 0.4, 0.4, 1.6)). Standalone: steady rms 0 under power, 0.04 with peaks near 1.0 after lift-off. Level to tune by ear.

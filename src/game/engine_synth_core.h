@@ -60,6 +60,8 @@ struct Params {
     double cut_rate = 1, cut_keep = 0.12, cut_pop = 1;
     // only the extras (the pops, burble, limiter bangs, bark and blow off): the steady engine is left to a recording
     bool extras_only = false;
+    // the pops' noise low passed here, Hz, so they crack and thud rather than ring and fizz, and a little longer; 0 off
+    double pop_tone = 0;
     double valve = 1;  // valve gear's level when mech is on (a rotary has none, a pushrod V8 thumps)
     Aspiration aspiration = Aspiration::na;
 };
@@ -163,7 +165,7 @@ public:
         set_layout(Layout{4, {0, 180, 360, 540}, {0, 0, 0, 0}, 1, {3, 3}, 160, 0});
         down_[0].set(rate * 0.45, 0.54, fast_), down_[1].set(rate * 0.45, 1.31, fast_);
         down_direct_[0].set(rate * 0.45, 0.54, fast_), down_direct_[1].set(rate * 0.45, 1.31, fast_);
-        tick_filter_.set(3200, 1.4, fast_), blow_filter_.set(2600, 0.9, fast_), bark_filter_.set(900, 0.8, fast_);
+        tick_filter_.set(3200, 1.4, fast_), pop_filter_.set(2400, 0.7, fast_), blow_filter_.set(2600, 0.9, fast_), bark_filter_.set(900, 0.8, fast_);
     }
     // the engine type; with another firing order the cylinders start again
     void set_layout(const Layout& layout) {
@@ -230,6 +232,7 @@ public:
                     tone_filter_.set(500 + 9000 * p.tone * p.tone + 5000 * load * (0.2 + rev) * p.tone, 0.65, fast_);
                     intake_filter_.set(250 + 1900 * rev, 1.3, fast_);
                     runner_filter_.set(110 + 260 * rev, 3.5, fast_);
+                    if (p.pop_tone > 0) pop_filter_.set(p.pop_tone, 0.7, fast_);
                 }
                 angle_ = wrap(angle_ + rpm_ * bend * 6 / fast_);
 
@@ -247,13 +250,13 @@ public:
                         strength *= 1 + p.rough * g * (0.45 - 0.33 * load);
                         if (load < 0.1 && rev > 0.35) {  // closed throttle at speed: weak firings and pops
                             if (random_.next() < 0.3 * p.rough) strength *= 0.4;
-                            if (random_.next() < p.pops * 0.018 * (p.burble > 0 ? 2.0 : 1.0)) pop_ = (1.5 + 2.5 * random_.next()) * (p.burble > 0 ? 2.5 : 1.0);
+                            if (random_.next() < p.pops * 0.018 * (p.burble > 0 ? 2.0 : 1.0)) pop_ = (1.5 + 2.5 * random_.next()) * (p.burble > 0 ? 1.6 : 1.0);
                         }
                         if (p.extras_only) strength = 0;
                         if (p.limiter > 0 && cut_ > 0) strength *= p.cut_keep;  // the cut: the cylinder fires little or nothing
                         if (p.burble > 0 && load < 0.1 && hot_ > 0.15 && random_.next() < p.burble * 0.05 * hot_) {
                             strength = std::max(strength, 2.6 + 1.4 * random_.next());  // unburnt fuel lights in the exhaust
-                            pop_ = std::max(pop_, (1.0 + 2.0 * random_.next()) * 2.5);
+                            pop_ = std::max(pop_, (1.0 + 2.0 * random_.next()) * 1.6);
                         }
                         c.pressure = p.extras_only ? strength : std::max(0.03, strength);
                         c.next = true;
@@ -279,10 +282,12 @@ public:
                     bank[layout_.bank[i]] += c.runner.read(runner_samples[i]) * runner_gain[i];
                     c.runner.write(flow);
                 }
+                double bang = 0;
                 if (pop_ > 0.01) {
-                    bank[0] += pop_ * (random_.next() * 2 - 1);
-                    pop_ *= 0.996;
+                    bang = pop_ * (random_.next() * 2 - 1);
+                    pop_ *= p.pop_tone > 0 ? 0.998 : 0.996;
                 }
+                bank[0] += p.pop_tone > 0 ? pop_filter_.run(bang).low : bang;
 
                 double sum = 0;
                 // harsher under load, as a working engine is
@@ -366,7 +371,7 @@ private:
     std::array<Cylinder, kMaxCylinders> cylinders_{};
     ExhaustStage stage_[2];
     Waveguide guides_[2];
-    Svf tone_filter_, down_[2], down_direct_[2], intake_filter_, runner_filter_, tick_filter_, blow_filter_, bark_filter_;
+    Svf tone_filter_, down_[2], down_direct_[2], intake_filter_, runner_filter_, tick_filter_, blow_filter_, bark_filter_, pop_filter_;
     double rpm_ = 900, throttle_ = 0, angle_ = 0;
     uint32_t count_ = 0;
     double dc_in_[2] = {0, 0}, dc_out_[2] = {0, 0};

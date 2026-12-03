@@ -65,6 +65,13 @@ constexpr int kSlots = 8, kRate = 48000, kChunk = 256;
 constexpr float kWet = 0.7f;           // of the exhaust through the impulse response, as the tuning had it
 constexpr float kCeiling = 1.6f;       // the guard on a bin's samples: straight to 0.96, never past 1.57
 constexpr double kStrength = 0.8;      // of the tuned equaliser (the sandbox's default)
+// Full + Extras: the extras alone are all sharp bursts, so less of the response and of the equaliser (both tuned for the
+// steady engine, and ringing on a bang), and their peaks held under this by turning them down, not by clipping
+// The peak is so many times the loops' level in the bin (which Engine Distortion raises many times over), at most
+// kExtrasPeak, and the gain goes with it
+constexpr float kExtrasWet = 0.3f, kExtrasPeak = 0.9f, kExtrasOver = 2.5f, kExtrasGain = 0.67f;
+constexpr double kExtrasStrength = 0.35;
+constexpr double kPopTone = 2400;      // Hz, the pops' low pass at the middle of Synth Brightness
 constexpr double kRpmScale = 10000;    // the game's RPM input is the engine's rpm over this
 constexpr float kPlayerBoost = 1.41f;  // the player's synth after the effect, +3 dB: the user found it a little quiet
 constexpr int64_t kStaleMs = 1000;     // inputs older than this: the car's sound is not being updated
@@ -107,6 +114,7 @@ struct Slot {
     bool running = false, extras_mode = false;
     float camera = 100;  // the camera's distance from the car, metres
     float cabin = 0, cabin_lp = 0;  // 1 when the camera is in the car; the muffled exhaust's filter state
+    float peak = 0, ceiling = 0;  // the extras' peak, followed, and what their limiter holds it under
     float env_fast = 0, env_slow = 0;  // of the synth, to find its pops and barks (sounds that start suddenly)
     double base_sat = 1;  // how hard Smooth distortion drives this car's engine
     double base_pops = 0.4, base_burble = 0, base_boost = 0.5, base_tone = 0.5;  // the car's, before the sliders
@@ -221,11 +229,12 @@ void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
     s.engine.p.burble = s.base_burble * pgr2::synth_pops / 100.0;
     s.engine.p.boost = s.base_boost * pgr2::synth_whine / 100.0;
     s.engine.p.tone = std::clamp(s.base_tone * pgr2::synth_brightness / 100.0, 0.05, 1.0);
+    s.engine.p.pop_tone = std::clamp(kPopTone * pgr2::synth_brightness / 100.0, 600.0, 6000.0);
     s.engine.p.rpm = std::max(600.0, double(rev) * kRpmScale);
     s.engine.p.throttle = std::clamp(throttle, 0.0f, 1.0f);
     double gains[kBands], level_db = 0;
     TuningAt(s.car->tuning, rev, gains, level_db);
-    for (int b = 0; b < kBands; b++) s.eq[b].set(BandHz(b), kEqQ, gains[b] * kStrength, kRate);
+    for (int b = 0; b < kBands; b++) s.eq[b].set(BandHz(b), kEqQ, gains[b] * (s.extras_mode ? kExtrasStrength : kStrength), kRate);
     s.level_was = s.level;
     s.level = std::pow(10.0, level_db / 20);
     float exhaust[kChunk], direct[kChunk];
@@ -234,7 +243,8 @@ void Render(Slot& s, float rev, float throttle, float* out, uint32_t frames) {
     // heard from inside. The level is followed from the loops afterwards, so only the balance and the tone change here
     const double cabin = s.cabin, lp_a = 1 - std::exp(-2 * 3.14159265 * 1800.0 / kRate);
     for (uint32_t i = 0; i < frames; i++) {
-        double pipe = double(exhaust[i]) * (1 - kWet) + double(s.echo.run(exhaust[i])) * kWet;
+        const double wet = s.extras_mode ? kExtrasWet : kWet;
+        double pipe = double(exhaust[i]) * (1 - wet) + double(s.echo.run(exhaust[i])) * wet;
         s.cabin_lp += float(lp_a * (pipe - s.cabin_lp));
         pipe = (pipe + (s.cabin_lp - pipe) * 0.7 * cabin) * (1 - 0.35 * cabin);
         double y = pipe + double(direct[i]) * (1 + 1.2 * cabin);
@@ -379,7 +389,7 @@ void EngineSynthSource(app::FxSource& bin) {
     if (!s->running) {  // starting: at the car's revs, not gliding to them
         s->engine.jump(std::max(600.0, double(rev) * kRpmScale), throttle);
         s->engine.p.rpm = std::max(600.0, double(rev) * kRpmScale), s->engine.p.throttle = throttle;
-        s->heard_orig = s->heard_synth = s->gain = 0, s->gate = 0;
+        s->heard_orig = s->heard_synth = s->gain = 0, s->gate = 0; s->peak = s->ceiling = 0;
         s->warm_orig = s->warm_synth = 0, s->age = 0;
         s->tuned_filters = false, s->smooth_drive = s->smooth_gain = s->unsaturated = 0;
         s->running = true;
@@ -389,7 +399,7 @@ void EngineSynthSource(app::FxSource& bin) {
     static std::vector<float> echo;  // the same, to the reverb alone: the sudden sounds, louder
     echo.assign(frames, 0.0f);
     float most_sudden = 0;
-    const float punch = 2.0f * pgr2::synth_echo / 100.0f;
+    const float punch = 1.4f * pgr2::synth_echo / 100.0f;
     const bool smooth = engine_distortion && engine_distortion_smooth;
     // With Smooth, the bin already holds the loops saturated, which raises them many times over, while their direct
     // copies are not saturated. So the synth's direct copy is taken at the loops' level from before the saturation
@@ -442,7 +452,8 @@ void EngineSynthSource(app::FxSource& bin) {
         }
         if (extras && open >= 1 && loops > 1e-10) {  // the extras' level follows the loops': pops as loud as the engine they are over
             s->heard_orig += (loops - s->heard_orig) * (1.0 - std::exp(-double(n) / (0.5 * kRate)));
-            s->gain = 1.5 * std::clamp(std::sqrt(s->heard_orig) / 0.4, 0.4, 1.6);
+            s->ceiling = std::min(kExtrasPeak, kExtrasOver * float(std::sqrt(s->heard_orig)));
+            s->gain = kExtrasGain * s->ceiling;
         }
         if (gain_was == 0) gain_was = s->gain;
         const float target = s->gain > 0 ? want : 0.0f;  // the game's sound until the synth has a level
@@ -451,7 +462,12 @@ void EngineSynthSource(app::FxSource& bin) {
             s->gate += (open - s->gate) * (open > s->gate ? 0.002f : 0.00035f);  // about 10 and 60 ms
             const double gain = gain_was + (s->gain - gain_was) * (i + 1) / double(n);
             // a guard only, with room over the peaks: the bin still goes through the effect and the car's own level
-            made[i] = SoftLimit(float(made[i] * gain) / kCeiling) * kCeiling * s->gate;
+            float y = float(made[i] * gain);
+            if (extras) {  // down at once for a bang, back over about 60 ms: its shape is kept
+                s->peak = std::max(std::fabs(y), s->peak * 0.99965f);
+                if (s->peak > s->ceiling) y *= s->ceiling / s->peak;
+            }
+            made[i] = SoftLimit(y / kCeiling) * kCeiling * s->gate;
             finite &= std::isfinite(made[i]);
         }
         if (LogLevel() >= 2 && slot == 0)
@@ -467,7 +483,8 @@ void EngineSynthSource(app::FxSource& bin) {
         // beside the bin, as the loops' direct copies are: clean, before any distortion
         float clean[kChunk];
         std::copy(made, made + n, clean);
-        if (smooth && layer > 1e-5f) {
+        // not the extras: mostly silence between bangs, so driving them to a layer's level would square every bang off
+        if (smooth && !extras && layer > 1e-5f) {
             // Smooth saturates each loop alone before the sum, so the synth is saturated as one more layer: driven as
             // hard as the loudest loop is, then put back to the level it had, which already matches the loops' sum
             double before = 0;
