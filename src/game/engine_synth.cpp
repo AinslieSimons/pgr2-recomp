@@ -67,9 +67,11 @@ constexpr float kCeiling = 1.6f;       // the guard on a bin's samples: straight
 constexpr double kStrength = 0.8;      // of the tuned equaliser (the sandbox's default)
 // Full + Extras: the extras alone are all sharp bursts, so less of the response and of the equaliser (both tuned for the
 // steady engine, and ringing on a bang), and their peaks held under this by turning them down, not by clipping
-// The peak is so many times the loops' level in the bin (which Engine Distortion raises many times over), at most
-// kExtrasPeak, and the gain goes with it
-constexpr float kExtrasWet = 0.3f, kExtrasPeak = 0.9f, kExtrasOver = 2.5f, kExtrasGain = 0.67f;
+// They are added after the console's effect, which would bury and clip them: the peak is so many times the loops' level
+// (rms) there, at most kExtrasPeak. Before it, they are made to a peak of 1; their copy beside the bin is that many times
+// the loops' level in the bin
+constexpr float kExtrasWet = 0.3f, kExtrasPeak = 0.9f, kExtrasOver = 4.0f, kExtrasGain = 0.67f;
+constexpr float kExtrasBeside = 5.0f;
 constexpr double kExtrasStrength = 0.35;
 constexpr double kPopTone = 2400;      // Hz, the pops' low pass at the middle of Synth Brightness
 constexpr double kRpmScale = 10000;    // the game's RPM input is the engine's rpm over this
@@ -114,7 +116,11 @@ struct Slot {
     bool running = false, extras_mode = false;
     float camera = 100;  // the camera's distance from the car, metres
     float cabin = 0, cabin_lp = 0;  // 1 when the camera is in the car; the muffled exhaust's filter state
-    float peak = 0, ceiling = 0;  // the extras' peak, followed, and what their limiter holds it under
+    float peak = 0;  // the extras' peak, followed, that their limiter turns down by
+    // the extras made this block (peak 1), for after the effect, and the loops' mean square there
+    std::vector<float> extras;
+    double heard_after = 0, added_peak = 0;
+    uint64_t after_frames = 0;
     float env_fast = 0, env_slow = 0;  // of the synth, to find its pops and barks (sounds that start suddenly)
     double base_sat = 1;  // how hard Smooth distortion drives this car's engine
     double base_pops = 0.4, base_burble = 0, base_boost = 0.5, base_tone = 0.5;  // the car's, before the sliders
@@ -389,11 +395,12 @@ void EngineSynthSource(app::FxSource& bin) {
     if (!s->running) {  // starting: at the car's revs, not gliding to them
         s->engine.jump(std::max(600.0, double(rev) * kRpmScale), throttle);
         s->engine.p.rpm = std::max(600.0, double(rev) * kRpmScale), s->engine.p.throttle = throttle;
-        s->heard_orig = s->heard_synth = s->gain = 0, s->gate = 0; s->peak = s->ceiling = 0;
+        s->heard_orig = s->heard_synth = s->gain = 0, s->gate = 0; s->peak = 0, s->heard_after = 0;
         s->warm_orig = s->warm_synth = 0, s->age = 0;
         s->tuned_filters = false, s->smooth_drive = s->smooth_gain = s->unsaturated = 0;
         s->running = true;
     }
+    s->extras.clear();
     static std::vector<float> beside;  // the audio thread's only
     beside.assign(frames, 0.0f);
     static std::vector<float> echo;  // the same, to the reverb alone: the sudden sounds, louder
@@ -452,8 +459,7 @@ void EngineSynthSource(app::FxSource& bin) {
         }
         if (extras && open >= 1 && loops > 1e-10) {  // the extras' level follows the loops': pops as loud as the engine they are over
             s->heard_orig += (loops - s->heard_orig) * (1.0 - std::exp(-double(n) / (0.5 * kRate)));
-            s->ceiling = std::min(kExtrasPeak, kExtrasOver * float(std::sqrt(s->heard_orig)));
-            s->gain = kExtrasGain * s->ceiling;
+            s->gain = kExtrasGain;
         }
         if (gain_was == 0) gain_was = s->gain;
         const float target = s->gain > 0 ? want : 0.0f;  // the game's sound until the synth has a level
@@ -465,7 +471,7 @@ void EngineSynthSource(app::FxSource& bin) {
             float y = float(made[i] * gain);
             if (extras) {  // down at once for a bang, back over about 60 ms: its shape is kept
                 s->peak = std::max(std::fabs(y), s->peak * 0.99965f);
-                if (s->peak > s->ceiling) y *= s->ceiling / s->peak;
+                if (s->peak > 1.0f) y /= s->peak;
             }
             made[i] = SoftLimit(y / kCeiling) * kCeiling * s->gate;
             finite &= std::isfinite(made[i]);
@@ -509,7 +515,8 @@ void EngineSynthSource(app::FxSource& bin) {
             const float step = 1.0f / (0.03f * kRate);  // 30 ms between the two sounds
             s->mix = target > s->mix ? std::min(target, s->mix + step) : std::max(target, s->mix - step);
             const float level = extras ? 1.0f : s->mix;  // the extras are added over the loops, not instead of them
-            beside[done + i] = clean[i] * direct_scale * level * (slot == 0 ? kPlayerBoost : 1.0f);
+            const float over = extras ? kExtrasBeside * float(std::sqrt(s->heard_orig)) : 1.0f;
+            beside[done + i] = clean[i] * over * direct_scale * level * (slot == 0 ? kPlayerBoost : 1.0f);
             // a sudden sound (a pop, a bark): the fast level well over the slow one. It goes to the reverb as well,
             // so the street answers it, where the steady engine's own reverb is left as it was
             const float a = std::fabs(clean[i]);
@@ -517,7 +524,10 @@ void EngineSynthSource(app::FxSource& bin) {
             const float sudden = std::max(0.0f, s->env_fast - 1.5f * s->env_slow) / (s->env_fast + 1e-6f);
             echo[done + i] = beside[done + i] * sudden * punch;
             most_sudden = std::max(most_sudden, sudden * level);
-            x[done + i] = extras ? x[done + i] + made[i] : x[done + i] * (1 - s->mix) + made[i] * s->mix;
+            if (extras)
+                s->extras.push_back(made[i]);  // the loops are left as they are: added after the effect
+            else
+                x[done + i] = x[done + i] * (1 - s->mix) + made[i] * s->mix;
         }
         if (LogOn()) {
             Seen& seen = g_seen[slot];
@@ -545,6 +555,32 @@ void EngineSynthSource(app::FxSource& bin) {
             seen = Seen{};
         }
     }
+}
+
+bool EngineSynthExtras(uint32_t slot, float* x, uint32_t frames) {
+    if (slot >= kSlots || !g_have[slot]) return false;
+    std::lock_guard lock(g_mutex);
+    Slot* s = g_slot[slot].get();
+    if (!s || !s->extras_mode || s->extras.size() != frames) return false;
+    double square = 0;
+    for (uint32_t i = 0; i < frames; i++) square += double(x[i]) * x[i];
+    square /= std::max<uint32_t>(frames, 1);
+    if (square > 1e-8)  // the loops sounding: followed over half a second, at once the first time
+        s->heard_after = s->heard_after > 0 ? s->heard_after + (square - s->heard_after) * (1.0 - std::exp(-double(frames) / (0.5 * kRate)))
+                                            : square;
+    const float level = std::min(kExtrasPeak, kExtrasOver * float(std::sqrt(s->heard_after)));
+    for (uint32_t i = 0; i < frames; i++) {
+        const float add = s->extras[i] * level;
+        x[i] += add;
+        s->added_peak = std::max(s->added_peak, double(std::fabs(add)));
+    }
+    s->extras.clear();
+    if (LogOn() && (s->after_frames += frames) >= 5 * kRate) {
+        LOGR("pgr2: engine synth: car %u extras after the effect: loops rms %.4f, extras' largest peak %.4f", slot,
+             std::sqrt(s->heard_after), s->added_peak);
+        s->after_frames = 0, s->added_peak = 0;
+    }
+    return true;
 }
 
 float EngineSynthDryLevel(uint32_t bin) {

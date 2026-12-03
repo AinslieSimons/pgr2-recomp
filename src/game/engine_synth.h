@@ -19,6 +19,8 @@ void EngineSynthSource(app::FxSource& bin);
 bool EngineSynthPlaying(uint32_t slot);
 // slot's bin after the console's effect: the player's own engine a little louder with the synth
 void EngineSynthAfterEffect(uint32_t slot, float* samples, uint32_t frames);
+// Full + Extras: the extras made for this block added to slot's bin after the console's effect; false if there are none
+bool EngineSynthExtras(uint32_t slot, float* samples, uint32_t frames);
 // the level for what the voices of a mix bin play beside it (app::GameInfo::sender_dry_level)
 float EngineSynthDryLevel(uint32_t bin);
 // Smooth engine distortion (dsp_effects.cpp): the levels (rms) of an effect's layers before their saturation since last

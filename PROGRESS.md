@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-03 - audio: Full + Extras audible again, added after the distortion (built; not heard)
+- Reported: no extras heard after the crackle fix. The held peak (0.9) was added to the bin before the effect, where the
+  saturated loops are about 1.0 rms with peaks near 2: buried.
+- The extras are now added after the effect (`EngineSynthExtras`, from `DspEffect`), peak 4x the loops' rms there, at
+  most 0.9, so they are neither buried nor clipped; their copy beside the bin raised with it.
+- Muted five-demo replay, extras with Smooth: no traps; loops after the effect about 0.2 rms, extras' peaks to 0.9.
+- Next: listen.
+
 ## 2026-12-02 - audio: crackle and metallic noise in Full + Extras fixed (built; not heard)
 - Reported by ear after a race in Full + Extras with Smooth distortion. Cause, measured offline on the extras' path:
   the pops reached 11 to 21 times full scale and were squared off by the guard and the bin's saturation; and Smooth's

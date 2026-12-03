@@ -212,7 +212,8 @@ static bool ConsoleEffect(uint32_t effect, int32_t* st, uint32_t words, float* x
 // (GameInfo::fx_source), so it goes through the same effect as the loops
 bool DspEffect(uint32_t effect, int32_t* st, uint32_t words, float* x, uint32_t frames) {
     const bool worked = ConsoleEffect(effect, st, words, x, frames);
-    if (!EngineSynthPlaying(effect)) return worked;
+    const bool added = EngineSynthExtras(effect, x, frames);
+    if (!EngineSynthPlaying(effect)) return worked || added;
     EngineSynthAfterEffect(effect, x, frames);
     return true;
 }
