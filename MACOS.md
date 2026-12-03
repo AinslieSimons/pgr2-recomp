@@ -42,8 +42,19 @@ build/macapp/PGR2
 Settings, saves (`hdd/`), logs and screenshots go beside the executable. The first start formats the emulated cache and
 takes about two minutes, behind the intro movies. Keys are as in the README; on a Mac without a numpad the D-pad keys need
 remapping. Testing switches: `XBE_KEYS="seconds:vk:held ..."` presses keys by the clock, `XBE_SHOT_EVERY=N` saves every
-Nth frame, `XBE_OPEN_SETTINGS=1` opens the settings window. `XBE_AUDIO_WAV=file` records what the mixer hands the output (16 bit stereo, 48 kHz, beside the executable). `tools/mslcheck` compiles a folder of shaders dumped by the
+Nth frame, `XBE_OPEN_SETTINGS=1` opens the settings window. `XBE_AUDIO_WAV=file` records what the mixer hands the output (16 bit, 48 kHz, beside the executable; 2 channels, or 6 in 5.1, in the mix bin order FL FR C LFE BL BR), `XBE_MUTE=1` silences the speakers after the recording, `XBE_SPEAKERS=5.1` mixes 5.1 on any output (recorded as 6 channels, played folded to stereo) and `XBE_SPEAKERS=stereo` never 5.1. `tools/mslcheck` compiles a folder of shaders dumped by the
 harness's `AUDIT=N` through the translator.
+
+## 5.1 sound
+
+Recomp > Sound > Speakers (settings file `speakers = "auto"` or `"stereo"`; the F1 window's General section too).
+Auto plays the console's 5.1 when the default output has 6 channels or more and its speaker setup names a centre, an
+LFE and a surround pair: a receiver or TV over HDMI, set up in Audio MIDI Setup > select the device > Configure
+Speakers > 5.1 (or 7.1). PGR2 always mixed 5.1 (the console's Dolby Digital setting): the six mix bins go to the
+device's channels by that setup (an HDMI receiver: 1 L, 2 R, 3 LFE, 4 C, 5 Ls, 6 Rs; 7 and 8 silent). Otherwise, or with
+Stereo, the stereo mix plays as before. The output follows a device plugged in or out within half a second; the log
+says which (`audio: 5.1 output on ...` or `audio: stereo: <why>`). `build/audio_probe` (`tools/audio_probe/build.sh`)
+lists the outputs, their channels and speaker setups, and `--play <id>` sounds each channel in turn.
 
 ## Repeatable test runs
 

@@ -425,6 +425,7 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"75%", u"90%", u"100%", u"110%", u"125%", u"150%"}; },
      [] { return Nearest(kFov, fov_percent); },
      [](uint32_t i) { fov_percent = kFov[i]; }},
+#ifndef __APPLE__  // on the Mac these are on the Sound page, with the speakers
     {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
      [] { return Nearest(kDoppler, doppler); },
@@ -445,6 +446,7 @@ const std::vector<Row> kGame = {
      [] { return Choices{u"Console", u"Street"}; },
      [] { return uint32_t(street_reverb); },
      [](uint32_t i) { street_reverb = i != 0; }},
+#endif
     {u"Xbox Live DLC", u"Cities and cars from your packs. At the next start.", OnOff,
      [] { return uint32_t(dlc); },
      [](uint32_t i) { dlc = i != 0; }},
@@ -453,6 +455,35 @@ const std::vector<Row> kGame = {
      [] { return std::clamp<uint32_t>(app::Get().language, 1, 8) - 1; },
      [](uint32_t i) { app::Get().language = i + 1; }},
 };
+
+#ifdef __APPLE__
+const std::vector<Row> kSound = {
+    {u"Speakers", u"Auto: 5.1 when the output has it (a receiver set up in Audio MIDI Setup). Stereo: always two.",
+     [] { return Choices{u"Auto", u"Stereo"}; },
+     [] { return app::Get().speakers % 2; },
+     [](uint32_t i) { app::Get().speakers = i; }},
+    {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
+     [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
+     [] { return Nearest(kDoppler, doppler); },
+     [](uint32_t i) { doppler = kDoppler[i]; }},
+    {u"Engine Distortion", u"Console: the gritty hard clip. Smooth: gentler, no crackle. Off: clean.",
+     [] { return Choices{u"Off", u"Console", u"Smooth"}; },
+     [] { return engine_distortion ? (engine_distortion_smooth ? 2u : 1u) : 0u; },
+     [](uint32_t i) { engine_distortion = i != 0, engine_distortion_smooth = i == 2; }},
+    {u"Engine Samples", u"Full: every car's engine uncompressed. Console: mostly compressed. Next race on.",
+     [] { return Choices{u"Console", u"Full"}; },
+     [] { return uint32_t(full_engine_sound); },
+     [](uint32_t i) { full_engine_sound = i != 0; }},
+    {u"Your Engine", u"Your car's engine against the rest of the mix. Console is the game's own level.",
+     [] { return Choices{u"Console", u"+3 dB", u"+6 dB", u"+9 dB"}; },
+     [] { return Nearest(kPlayerEngine, player_engine); },
+     [](uint32_t i) { player_engine = kPlayerEngine[i]; }},
+    {u"Reverb", u"Street: echoes and a tail shaped by the street, its buildings and any tunnel. Console: the game's one.",
+     [] { return Choices{u"Console", u"Street"}; },
+     [] { return uint32_t(street_reverb); },
+     [](uint32_t i) { street_reverb = i != 0; }},
+};
+#endif
 
 const std::vector<Row> kControls = {
     {u"Keyboard", u"The keyboard plays as controller 1.", OnOff,
@@ -533,6 +564,9 @@ const Section kSections[] = {
 #endif
     {u"Display", u"Monitor, display mode, resolution and aspect ratio.", &kDisplay},
     {u"Game", u"Frame rate, draw distance, language and more.", &kGame},
+#ifdef __APPLE__
+    {u"Sound", u"Speakers, engines, Doppler and reverb.", &kSound},
+#endif
     {u"Controls", u"Keyboard and controller.", &kControls},
 #ifndef __APPLE__  // no steering wheels on the Mac yet
     {u"Wheel", u"Rotation, lock, dead zone and force feedback.", &kWheel},
