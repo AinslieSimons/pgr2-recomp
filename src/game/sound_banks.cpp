@@ -36,6 +36,7 @@ X86_EXTERN_FUNC(__imp__sub_00130740);
 X86_EXTERN_FUNC(__imp__sub_001309C0);
 
 namespace pgr2 {
+void SurroundCar(int32_t slot, const char* definition);  // src/game/surround.cpp
 extern bool full_engine_sound;  // src/common/game_info.cpp
 }
 
@@ -114,7 +115,10 @@ X86_FUNC(sub_0011D670) {
             Write(object + kName, name);
         }
     }
-    if (caller == kCarLoopReturn) pgr2::EngineSynthCar(slot, name.c_str());  // the race's cars
+    if (caller == kCarLoopReturn) {  // the race's cars
+        pgr2::EngineSynthCar(slot, name.c_str());
+        pgr2::SurroundCar(slot, name.c_str());
+    }
     if (slot >= 0 && slot < 16) {
         LOGR("pgr2: sound: definition %s, car %d: type %u, count (0x2973A0) %u, 0x383814 %u", name.c_str(), slot,
              R32(0x39B31C + uint32_t(slot) * 0x2498), R32(0x2973A0), R32(0x383814));

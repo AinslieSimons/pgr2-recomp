@@ -40,6 +40,7 @@
 
 namespace pgr2 {
 extern uint32_t doppler;  // src/common/game_info.cpp
+void SurroundEmitter(uint32_t emitter);  // src/game/surround.cpp
 }
 
 X86_EXTERN_FUNC(__imp__sub_0011DAC0);
@@ -271,6 +272,7 @@ X86_FUNC(sub_0012F020) {
 X86_FUNC(sub_0012F740) {
     const uint32_t emitter = ctx.ecx;
     __imp__sub_0012F740(ctx, base);
+    pgr2::SurroundEmitter(emitter);
     if (!LogOn()) return;
     g_updates++;
     if (F(emitter + kEmitterFactor) != 1.0f) g_shifted++;

@@ -2,6 +2,21 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-04 - audio: 5.1 on the Mac, and a front engine ahead of the driver in the hood and bumper views (Mac; not heard in 5.1)
+- 5.1 (Mac, SDK audio-surround-51): with 6+ output channels and a speaker setup naming a centre, the six mix bins go to the
+  device's channels by that setup (the user's LG TV over HDMI: L1 R2 LFE3 C4 Ls5 Rs6); Recomp > Audio > Speakers
+  Auto/Stereo. Heard on the user's receiver; HDMI drops the 8 channel LPCM link now and then (stereo fallback and back in
+  about 3 s), being looked at apart.
+- Measured from a recorded drive (PGR2_PAN_LOG=1, src/game/surround.cpp): in the hood and bumper views (view mode 4) the
+  listener is at the car's centre facing forward and the game already plays each wheel at its corner (front FL / FR,
+  rear BL / BR), and collisions and scrapes from where they are. The engine's emitter sits at the back bumper for every
+  car (model z +1.9 to +2.3, +z back), so a front-engined car's engine played behind the driver.
+- Fix: for a front-engined player car in view mode 4 the pan law (0x12F2F0) is run twice, at the engine bay (z -1.3) and
+  where the game has it, and the six levels blended 65 / 35 by power. Mid and rear engines (by car name), other views and
+  other sounds unchanged. Replay with every car taken as front engined (PGR2_ENGINE_AT=front): the engine went from
+  FL/FR/C 0.10, BL/BR 0.35 to C 0.37, FL/FR 0.16, BL/BR 0.26; no traps. SMOKE can't run on the Mac (not run).
+- Next: the user listens in 5.1 in a front-engined car; the centre ran +2.9 dB hot in an earlier 5.1 recording (open).
+
 ## 2026-12-03 - audio: Full + Extras audible again, added after the distortion (built; not heard)
 - Reported: no extras heard after the crackle fix. The held peak (0.9) was added to the bin before the effect, where the
   saturated loops are about 1.0 rms with peaks near 2: buried.
