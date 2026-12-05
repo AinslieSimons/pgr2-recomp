@@ -198,6 +198,21 @@ void Louder(uint32_t emitter, float gain) {
     for (int i = 0; i < kOuts; i++) WF(emitter + kLevels + 4 * i, F(emitter + kLevels + 4 * i) * gain);
 }
 
+// A fixed point sound still at the origin has not been placed yet. Chicago's train (four cars of five sounds, 18 looping
+// voices of Chicago_train.xwb) starts so while the race loads, its points and the listener both still at the origin
+// (no camera yet), so the pan law gives each the levels of a sound at the listener's head, undimmed by distance, until
+// the train is culled half a second later: a loud low chopping roar at every race start in Chicago (the "helicopter").
+// No placed sound sits exactly on the origin, so such a sound is held silent until it is placed.
+// PGR2_ORIGIN_SOUNDS=1 (testing): heard as the game has them.
+bool AtNowhere(uint32_t emitter) {
+    static const bool keep = [] {
+        const char* e = std::getenv("PGR2_ORIGIN_SOUNDS");
+        return e && *e && *e != '0';
+    }();
+    return !keep && (R32(emitter + kFlags) & kFixedPoint) && !R32(emitter + kPoint) && !R32(emitter + kPoint + 4) &&
+           !R32(emitter + kPoint + 8);
+}
+
 // one run of the pan law with the point at heard, its levels returned (the frame and ecx put back for another run)
 void Pan(X86Context& ctx, uint8_t* base, uint32_t sp, uint32_t emitter, const uint32_t (&frame)[10], const float (&heard)[3],
          float (&out)[kOuts]) {
@@ -223,7 +238,19 @@ X86_FUNC(sub_0012F2F0) {
         s.rel[0] = F(v), s.rel[1] = F(v + 4), s.rel[2] = F(v + 8), s.have_rel = true, s.fresh = !bay;
     }
     if (!bay) {
+        uint32_t outs[kOuts];
+        for (int i = 0; i < kOuts; i++) outs[i] = R32(ctx.esp + 4 * (4 + i));
+        const bool nowhere = AtNowhere(emitter);
         __imp__sub_0012F2F0(ctx, base);
+        if (nowhere) {
+            static std::map<uint32_t, int> told;
+            std::lock_guard lock(g_mutex);
+            if (told[emitter]++ == 0 && told.size() <= 64)
+                LOGR("pgr2: surround: sound %08X (owner %08X) not placed yet: held silent", emitter, R32(emitter + kOwner));
+        }
+        if (nowhere)
+            for (int i = 0; i < kOuts; i++)
+                if (outs[i]) WF(outs[i], 0.0f);
         return;
     }
     // the listener in view mode 4 is fixed to the car, facing its front: the model's (x, y, z) is the listener's
@@ -295,7 +322,8 @@ void SurroundEmitter(uint32_t emitter) {
     const float d = std::sqrt(s.rel[0] * s.rel[0] + s.rel[1] * s.rel[1] + s.rel[2] * s.rel[2]);
     const float loud = F(emitter + kLevels) + F(emitter + kLevels + 4) + F(emitter + kLevels + 8) +
                        F(emitter + kLevels + 0xC) + F(emitter + kLevels + 0x10);
-    if (!s.have_rel || !(d < 9) || !(loud > 0.01f)) return;
+    static const float within = [] { const char* e = std::getenv("PGR2_PAN_WITHIN"); return e ? float(std::atof(e)) : 9.0f; }();
+    if (!s.have_rel || !(d < within) || !(loud > 0.01f)) return;
     const int mode = ViewMode(car);
     static std::map<uint32_t, int64_t> told;
     static int last_mode = -2;
