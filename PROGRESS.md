@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-04 - audio: first-person mix heard on the user's 5.1; merged into main (Mac)
+- The user, after the focus (floor 0) and the other cars 4 dB up: "better, but still not perfect ... overall things are
+  sounding pretty good now and hopefully it's just tweaking". Documented in MACOS.md (5.1 sound).
+- Open for tweaking: the other cars' gain (PGR2_OTHER_CARS_DB, 4 dB), the bay / exhaust share (kFront 0.65), the car's
+  own centre emitter (always on, spread rear-weighted), the centre +2.9 dB hot in an earlier recording, distortion
+  once after a mid-run stereo -> Dolby Digital switch, the Dock launcher stuck at a macOS file-access check.
+  SMOKE can't run on the Mac (not run).
+
 ## 2026-12-04 - audio: first-person sounds focused toward their direction (Mac; replayed, not yet heard)
 - The user, in the hood view of an F355 (mid engine) over Dolby Digital: the engine and a collision reversing into a
   wall came from the rear but also from the front speakers. The game's pan law spreads a close sound: straight behind

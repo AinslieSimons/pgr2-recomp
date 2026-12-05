@@ -62,6 +62,18 @@ default, or `"lpcm"`; the F1 window's General section too). PGR2 always mixed 5.
   Digital 5.1 on ...`, `audio: 5.1 output on ...` or `audio: stereo: <why>`). `build/audio_probe`
   (`tools/audio_probe/build.sh`) lists the outputs, their channels, formats and speaker setups; `--play <id>` sounds
   each LPCM channel in turn and `--ac3 <id>` each speaker through Dolby Digital.
+- Dolby Digital holds the device while it is there: taking it makes macOS move the default output to another device,
+  which is put back on quitting. Heard on the user's LG C8 and receiver with no noticeable lag. A switch from stereo to
+  Dolby Digital in the middle of a run (the TV turned on late) was heard distorted once; restarting cleared it (open).
+- In the hood and bumper views (src/game/surround.cpp, these apply in stereo too):
+  - a front-engined car's engine is placed 65 / 35 between the engine bay ahead and the exhaust behind; mid- and
+    rear-engined cars (by name) keep the game's exhaust position;
+  - every sound is focused toward its direction: each speaker weighted by max(0, cos(the angle from the sound)), at
+    the same power (no speaker above 1), so a sound behind is not in the centre and front at all (the game's pan law
+    leaked it there only 10 dB down). The car's own centre sound (at the listener) is as the game has it;
+  - the other cars' engines are 4 dB louder (they were faint in the pack).
+  `PGR2_FOCUS=0` turns the focus off, `PGR2_OTHER_CARS_DB=<dB>` sets the other cars' gain (0 off),
+  `PGR2_ENGINE_AT=front|mid|rear` takes every car as that, `PGR2_PAN_LOG=1` logs each sound within 9 m once a second.
 
 ## Repeatable test runs
 
