@@ -14,7 +14,9 @@
 //    car's back bumper for every car (z +1.9 .. +2.3), so a front-engined car's engine played behind the driver.
 // So only the engine is moved: for a front-engined car in view mode 4 the pan law is run twice, once with the point
 // moved to the engine bay ahead and once where the game has it (the exhaust), and the levels are kFront of the first
-// and the rest of the second by power. Mid- and rear-engined cars, other views and every other sound keep the game's.
+// and the rest of the second by power. Mid- and rear-engined cars and other views keep the game's.
+In view mode 4 every sound is also focused toward its direction (Focus, below): the pan law leaks a close sound into
+the speakers facing away from it.
 // Which cars are which: kMid and kRear by name (the car's sound definition, sound_banks.cpp), the rest front.
 //
 // PGR2_ENGINE_AT=front|mid|rear (testing): every car taken as that. PGR2_PAN_LOG=1: the sounds within 9 m once a second
@@ -101,6 +103,7 @@ int64_t NowUs() {
 struct Seen {
     float rel[3] = {};
     bool have_rel = false;
+    bool fresh = false;  // panned since its levels were last focused
 };
 std::mutex g_mutex;
 std::map<uint32_t, Seen> g_seen;  // emitter -> what the pan law was given last (the log)
@@ -143,17 +146,70 @@ constexpr int kOuts = 6;
 void ReadOuts(const uint32_t (&frame)[10], float (&out)[kOuts]) {
     for (int i = 0; i < kOuts; i++) out[i] = frame[4 + i] ? F(frame[4 + i]) : 0.0f;
 }
+
+// The pan law spreads a sound close to the listener over every speaker: one straight behind in the hood view is
+// FL / FR / C 0.23 and BL / BR 0.77, only 10 dB down in front (a recorded drive). In view mode 4 each speaker is
+// weighted by how far it faces the sound, kFloor + (1 - kFloor) * max(0, cos(the angle between them)), and the five
+// put back to the game's power (no speaker above the game's loudest for it): from a recorded drive, a sound straight
+// behind went from 0.23 in front / 0.77 behind to 0.06 / 0.82, one ahead from 0.32 behind to 0.04, a corner stays at
+// its corner. Applied to the emitter's levels after its update (once per pan); a front engine's blend (above) and a
+// sound within 0.25 m of the listener as they are; LFE as the game has it. PGR2_FOCUS=0 turns it off, to compare.
+constexpr float kFloor = 0.1f;
+// the emitter's levels (+0x10), which the pan law's outputs end in after the emitter update: FL FR BL BR C LFE
+constexpr float kSpeakerAngle[kOuts] = {-30, 30, -110, 110, 0, 0};  // degrees, + to the right
+constexpr int kLfe = 5;
+bool FocusOn() {
+    static const bool on = [] {
+        const char* e = std::getenv("PGR2_FOCUS");
+        return !(e && e[0] == '0');
+    }();
+    return on;
+}
+// heard: the point in the listener's frame (x right, z ahead); the emitter's six levels focused in place
+void Focus(uint32_t emitter, const float (&heard)[3]) {
+    const float x = heard[0], z = heard[2];
+    if (x * x + z * z < 0.25f * 0.25f) return;  // at the listener: no direction to go by
+    const float at = std::atan2(x, z);
+    float level[kOuts], before = 0, after = 0, most = 0;
+    for (int i = 0; i < kOuts; i++) {
+        level[i] = F(emitter + kLevels + 4 * i);
+        if (i == kLfe) continue;
+        most = std::max(most, level[i]);
+        before += level[i] * level[i];
+        level[i] *= kFloor + (1 - kFloor) * std::max(0.0f, std::cos(at - kSpeakerAngle[i] * 3.14159265f / 180));
+        after += level[i] * level[i];
+    }
+    if (!(after > 1e-12f) || !(before > 0)) return;
+    const float k = std::sqrt(before / after);
+    for (int i = 0; i < kOuts; i++)
+        if (i != kLfe) WF(emitter + kLevels + 4 * i, std::min(level[i] * k, most));  // no louder than the game's loudest
+}
+
+// one run of the pan law with the point at heard, its levels returned (the frame and ecx put back for another run)
+void Pan(X86Context& ctx, uint8_t* base, uint32_t sp, uint32_t emitter, const uint32_t (&frame)[10], const float (&heard)[3],
+         float (&out)[kOuts]) {
+    const uint32_t v = frame[1];
+    ctx.esp = sp, ctx.ecx = emitter;
+    for (int i = 0; i < 10; i++) W32(sp + 4 * i, frame[i]);
+    WF(v, heard[0]), WF(v + 4, heard[1]), WF(v + 8, heard[2]);
+    __imp__sub_0012F2F0(ctx, base);
+    ReadOuts(frame, out);
+}
 }  // namespace
 
 // the pan law: thiscall on the emitter, (the point in the listener's frame, ..., six level pointers), ret 0x24
 X86_FUNC(sub_0012F2F0) {
     const uint32_t emitter = ctx.ecx, v = R32(ctx.esp + 4);
-    if (LogOn()) {
+    int car;
+    const bool first_person = ViewMode(car) == kFirstPerson;
+    const bool bay = first_person && MoveToBay(emitter);
+    if (LogOn() || first_person && FocusOn()) {
         std::lock_guard lock(g_mutex);
         Seen& s = g_seen[emitter];
-        s.rel[0] = F(v), s.rel[1] = F(v + 4), s.rel[2] = F(v + 8), s.have_rel = true;
+        // a front engine's levels are already the bay's and the exhaust's: not focused on the exhaust alone
+        s.rel[0] = F(v), s.rel[1] = F(v + 4), s.rel[2] = F(v + 8), s.have_rel = true, s.fresh = !bay;
     }
-    if (!MoveToBay(emitter)) {
+    if (!bay) {
         __imp__sub_0012F2F0(ctx, base);
         return;
     }
@@ -163,18 +219,18 @@ X86_FUNC(sub_0012F2F0) {
     uint32_t frame[10];
     for (int i = 0; i < 10; i++) frame[i] = R32(sp + 4 * i);
     const float game[3] = {F(v), F(v + 4), F(v + 8)};
-    const float d[3] = {kBay[0] - F(emitter + kPoint), kBay[1] - F(emitter + kPoint + 4), kBay[2] - F(emitter + kPoint + 8)};
-    WF(v, game[0] - d[0]), WF(v + 4, game[1] + d[1]), WF(v + 8, game[2] - d[2]);
-    __imp__sub_0012F2F0(ctx, base);
-    float bay[kOuts], pipe[kOuts];
-    ReadOuts(frame, bay);
-    ctx.esp = sp, ctx.ecx = emitter;
-    for (int i = 0; i < 10; i++) W32(sp + 4 * i, frame[i]);
-    WF(v, game[0]), WF(v + 4, game[1]), WF(v + 8, game[2]);
-    __imp__sub_0012F2F0(ctx, base);
-    ReadOuts(frame, pipe);
+    float pipe[kOuts];
+    {
+        const float d[3] = {kBay[0] - F(emitter + kPoint), kBay[1] - F(emitter + kPoint + 4),
+                            kBay[2] - F(emitter + kPoint + 8)};
+        const float moved[3] = {game[0] - d[0], game[1] + d[1], game[2] - d[2]};
+        float front[kOuts];
+        Pan(ctx, base, sp, emitter, frame, moved, front);
+        Pan(ctx, base, sp, emitter, frame, game, pipe);
+        for (int i = 0; i < kOuts; i++) pipe[i] = std::sqrt(kFront * front[i] * front[i] + (1 - kFront) * pipe[i] * pipe[i]);
+    }
     for (int i = 0; i < kOuts; i++)
-        if (frame[4 + i]) WF(frame[4 + i], std::sqrt(kFront * bay[i] * bay[i] + (1 - kFront) * pipe[i] * pipe[i]));
+        if (frame[4 + i]) WF(frame[4 + i], pipe[i]);
 }
 
 // an engine's FX-in update (thiscall): its levels are those of the emitter at +0x54
@@ -204,21 +260,23 @@ void SurroundCar(int32_t slot, const char* definition) {
          at == At::front ? "front" : at == At::mid ? "mid" : at == At::rear ? "rear" : "as the game has it");
 }
 
-// after the emitter update (src/game/doppler.cpp wraps 0x12F740): the log
+// after the emitter update (src/game/doppler.cpp wraps 0x12F740): the first person focus, then the log
 void SurroundEmitter(uint32_t emitter) {
-    if (!LogOn()) return;
     Seen s;
     {
         std::lock_guard lock(g_mutex);
         auto it = g_seen.find(emitter);
         if (it == g_seen.end()) return;
         s = it->second;
+        it->second.fresh = false;
     }
+    int car = -1;
+    if (s.fresh && FocusOn() && ViewMode(car) == kFirstPerson) Focus(emitter, s.rel);
+    if (!LogOn()) return;
     const float d = std::sqrt(s.rel[0] * s.rel[0] + s.rel[1] * s.rel[1] + s.rel[2] * s.rel[2]);
     const float loud = F(emitter + kLevels) + F(emitter + kLevels + 4) + F(emitter + kLevels + 8) +
                        F(emitter + kLevels + 0xC) + F(emitter + kLevels + 0x10);
     if (!s.have_rel || !(d < 9) || !(loud > 0.01f)) return;
-    int car = -1;
     const int mode = ViewMode(car);
     static std::map<uint32_t, int64_t> told;
     static int last_mode = -2;

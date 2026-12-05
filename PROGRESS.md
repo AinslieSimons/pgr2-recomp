@@ -2,6 +2,17 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-04 - audio: first-person sounds focused toward their direction (Mac; replayed, not yet heard)
+- The user, in the hood view of an F355 (mid engine) over Dolby Digital: the engine and a collision reversing into a
+  wall came from the rear but also from the front speakers. The game's pan law spreads a close sound: straight behind
+  is FL / FR / C 0.23 and BL / BR 0.77, only 10 dB down in front (the recorded drive's pan log).
+- src/game/surround.cpp Focus: in view mode 4 each emitter's levels (+0x10, FL FR BL BR C LFE), right after its update,
+  are weighted per speaker by 0.1 + 0.9 * max(0, cos(the angle from the sound to the speaker)) and put back to the
+  game's power, no speaker above the game's loudest. Replay: behind 0.06 front / 0.82 rear (-23 dB), ahead 0.04 in the
+  rear, corners unchanged, no traps. A front engine's bay blend and sounds within 0.25 m untouched; PGR2_FOCUS=0 off.
+  (The pan law's output pointers are not the emitter's levels: changing them by offset did nothing.)
+- Next: the user listens in the hood view. SMOKE can't run on the Mac (not run).
+
 ## 2026-12-04 - audio: Dolby Digital 5.1 heard on the user's LG C8 and receiver; merged into main (Mac)
 - First run on the TV: Dolby Digital opened, then macOS moved the default output to the built-in speakers (it does so
   for a device one process has taken) and the watcher followed it, so it went TV / speakers every 2 s. Fixed (sdk
