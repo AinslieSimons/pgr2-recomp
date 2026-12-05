@@ -151,10 +151,10 @@ void ReadOuts(const uint32_t (&frame)[10], float (&out)[kOuts]) {
 // FL / FR / C 0.23 and BL / BR 0.77, only 10 dB down in front (a recorded drive). In view mode 4 each speaker is
 // weighted by how far it faces the sound, kFloor + (1 - kFloor) * max(0, cos(the angle between them)), and the five
 // put back to the game's power (no speaker above the game's loudest for it): from a recorded drive, a sound straight
-// behind went from 0.23 in front / 0.77 behind to 0.06 / 0.82, one ahead from 0.32 behind to 0.04, a corner stays at
-// its corner. Applied to the emitter's levels after its update (once per pan); a front engine's blend (above) and a
+// behind went from 0.23 in front / 0.77 behind to 0.06 / 0.82 with a floor of 0.1, none in front with none; one ahead
+// from 0.32 behind to 0.04 (0.1) or none; a corner stays at its corner. Applied to the emitter's levels after its update (once per pan); a front engine's blend (above) and a
 // sound within 0.25 m of the listener as they are; LFE as the game has it. PGR2_FOCUS=0 turns it off, to compare.
-constexpr float kFloor = 0.1f;
+constexpr float kFloor = 0.0f;  // 0.1 (-20 dB) still let a loud crash behind be heard in the centre (the user)
 // the emitter's levels (+0x10), which the pan law's outputs end in after the emitter update: FL FR BL BR C LFE
 constexpr float kSpeakerAngle[kOuts] = {-30, 30, -110, 110, 0, 0};  // degrees, + to the right
 constexpr int kLfe = 5;

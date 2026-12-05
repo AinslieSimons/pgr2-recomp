@@ -11,6 +11,10 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   game's power, no speaker above the game's loudest. Replay: behind 0.06 front / 0.82 rear (-23 dB), ahead 0.04 in the
   rear, corners unchanged, no traps. A front engine's bay blend and sounds within 0.25 m untouched; PGR2_FOCUS=0 off.
   (The pan law's output pointers are not the emitter's levels: changing them by offset did nothing.)
+- The user: the engine now behind only, but reversing into a wall still in the centre too. The crash is panned at the
+  impact point (flags 0x0B, e.g. 2.2 m behind: BL / BR 1.7, front three 0.13 with the 0.1 floor); the floor now 0, so
+  nothing behind reaches the front three. The car's centre emitter (point 0,0,0, always sounding, heard 0.1 m behind:
+  FL / FR / C 0.49, BL / BR 0.85) left as the game has it: no direction to go by.
 - Next: the user listens in the hood view. SMOKE can't run on the Mac (not run).
 
 ## 2026-12-04 - audio: Dolby Digital 5.1 heard on the user's LG C8 and receiver; merged into main (Mac)
