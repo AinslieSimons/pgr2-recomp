@@ -15,6 +15,11 @@ Newest first. Each entry: date, what changed, what was learned, what's next.
   impact point (flags 0x0B, e.g. 2.2 m behind: BL / BR 1.7, front three 0.13 with the 0.1 floor); the floor now 0, so
   nothing behind reaches the front three. The car's centre emitter (point 0,0,0, always sounding, heard 0.1 m behind:
   FL / FR / C 0.49, BL / BR 0.85) left as the game has it: no direction to go by.
+- The user: other cars faint in the pack, not distinct behind or passing. The pan log of their race (F355, hood view):
+  other cars' engines 0.5 - 0.6 in one speaker at 2 - 6 m, the player's sounds 0.8 - 1.0; and the focus's cap at the
+  game's loudest level threw away the power taken from the far speakers. Now: the focus caps at 1 (or the game's
+  loudest if more), and in view mode 4 the other cars' engines are 4 dB louder (PGR2_OTHER_CARS_DB, 0 off). Replay: no
+  traps; only a few other-car samples within the log's 9 m (power 0.25 -> 0.38 on average, not the same moments).
 - Next: the user listens in the hood view. SMOKE can't run on the Mac (not run).
 
 ## 2026-12-04 - audio: Dolby Digital 5.1 heard on the user's LG C8 and receiver; merged into main (Mac)

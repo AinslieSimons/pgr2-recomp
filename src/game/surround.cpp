@@ -150,7 +150,7 @@ void ReadOuts(const uint32_t (&frame)[10], float (&out)[kOuts]) {
 // The pan law spreads a sound close to the listener over every speaker: one straight behind in the hood view is
 // FL / FR / C 0.23 and BL / BR 0.77, only 10 dB down in front (a recorded drive). In view mode 4 each speaker is
 // weighted by how far it faces the sound, kFloor + (1 - kFloor) * max(0, cos(the angle between them)), and the five
-// put back to the game's power (no speaker above the game's loudest for it): from a recorded drive, a sound straight
+// put back to the game's power (no speaker above 1 or the game's loudest for it, if more): from a recorded drive, a sound straight
 // behind went from 0.23 in front / 0.77 behind to 0.06 / 0.82 with a floor of 0.1, none in front with none; one ahead
 // from 0.32 behind to 0.04 (0.1) or none; a corner stays at its corner. Applied to the emitter's levels after its update (once per pan); a front engine's blend (above) and a
 // sound within 0.25 m of the listener as they are; LFE as the game has it. PGR2_FOCUS=0 turns it off, to compare.
@@ -182,7 +182,20 @@ void Focus(uint32_t emitter, const float (&heard)[3]) {
     if (!(after > 1e-12f) || !(before > 0)) return;
     const float k = std::sqrt(before / after);
     for (int i = 0; i < kOuts; i++)
-        if (i != kLfe) WF(emitter + kLevels + 4 * i, std::min(level[i] * k, most));  // no louder than the game's loudest
+        if (i != kLfe) WF(emitter + kLevels + 4 * i, std::min(level[i] * k, std::max(most, 1.0f)));
+}
+
+// the other cars' engines in view mode 4, louder by PGR2_OTHER_CARS_DB (default 4 dB): in the pack they were faint next
+// to the player's own (0.5 - 0.6 in one speaker at 2 - 6 m, the player's 0.8 - 1.0)
+float OthersGain() {
+    static const float g = [] {
+        const char* e = std::getenv("PGR2_OTHER_CARS_DB");
+        return std::pow(10.0f, (e ? float(std::atof(e)) : 4.0f) / 20);
+    }();
+    return g;
+}
+void Louder(uint32_t emitter, float gain) {
+    for (int i = 0; i < kOuts; i++) WF(emitter + kLevels + 4 * i, F(emitter + kLevels + 4 * i) * gain);
 }
 
 // one run of the pan law with the point at heard, its levels returned (the frame and ecx put back for another run)
@@ -203,7 +216,7 @@ X86_FUNC(sub_0012F2F0) {
     int car;
     const bool first_person = ViewMode(car) == kFirstPerson;
     const bool bay = first_person && MoveToBay(emitter);
-    if (LogOn() || first_person && FocusOn()) {
+    if (LogOn() || first_person) {
         std::lock_guard lock(g_mutex);
         Seen& s = g_seen[emitter];
         // a front engine's levels are already the bay's and the exhaust's: not focused on the exhaust alone
@@ -271,7 +284,13 @@ void SurroundEmitter(uint32_t emitter) {
         it->second.fresh = false;
     }
     int car = -1;
-    if (s.fresh && FocusOn() && ViewMode(car) == kFirstPerson) Focus(emitter, s.rel);
+    if (s.fresh && ViewMode(car) == kFirstPerson) {
+        if (FocusOn()) Focus(emitter, s.rel);
+        const uint32_t owner = R32(emitter + kOwner);
+        const uint32_t slot = owner ? R32(owner + kOwnerCar) : uint32_t(kSlots);
+        if (slot < uint32_t(kSlots) && int(slot) != car && OthersGain() != 1.0f && IsEngine(emitter))
+            Louder(emitter, OthersGain());
+    }
     if (!LogOn()) return;
     const float d = std::sqrt(s.rel[0] * s.rel[0] + s.rel[1] * s.rel[1] + s.rel[2] * s.rel[2]);
     const float loud = F(emitter + kLevels) + F(emitter + kLevels + 4) + F(emitter + kLevels + 8) +
