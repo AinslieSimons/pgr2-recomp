@@ -2,6 +2,18 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-05 - audio: race-start "helicopter" and click fixed; heard clean by the user (Mac)
+- The burst (every Chicago race start, about 0.5 s, low and chopping): Chicago's train, 4 cars of 5 sounds (18 looping
+  voices of Chicago_train.xwb) started while the race loads with their fixed points and the listener both at the origin,
+  so the pan law gave each a sound-at-the-head level; the game culls them 0.5 s later (0x124C40 -> Stop). Shown on the
+  user's recorded race (replay "burst"): muting that data alone removed it. Fix (src/game/surround.cpp): a fixed point
+  sound still at the origin is held silent until placed (PGR2_ORIGIN_SOUNDS=1 to compare). A/B on the long fp drive: no
+  other change.
+- The click left after it: the ambience stream got its first packets a frame before its volume (-10000), so one 20 ms
+  piece played at full level (live recording). SDK: a starting stream waits 32 ms before it is heard.
+- Ruled out on the way: 188 Hz floored wheel voices, volumes above 0 dB, the bird stream, engine extras, FX.
+- The user: "Clean now". SMOKE can't run on the Mac (not run). Next: merge on the user's word.
+
 ## 2026-12-04 - audio: first-person mix heard on the user's 5.1; merged into main (Mac)
 - The user, after the focus (floor 0) and the other cars 4 dB up: "better, but still not perfect ... overall things are
   sounding pretty good now and hopefully it's just tweaking". Documented in MACOS.md (5.1 sound).
