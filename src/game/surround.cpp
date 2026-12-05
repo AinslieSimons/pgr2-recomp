@@ -15,8 +15,8 @@
 // So only the engine is moved: for a front-engined car in view mode 4 the pan law is run twice, once with the point
 // moved to the engine bay ahead and once where the game has it (the exhaust), and the levels are kFront of the first
 // and the rest of the second by power. Mid- and rear-engined cars and other views keep the game's.
-In view mode 4 every sound is also focused toward its direction (Focus, below): the pan law leaks a close sound into
-the speakers facing away from it.
+// In view mode 4 every sound is also focused toward its direction (Focus, below): the pan law leaks a close sound into
+// the speakers facing away from it.
 // Which cars are which: kMid and kRear by name (the car's sound definition, sound_banks.cpp), the rest front.
 //
 // PGR2_ENGINE_AT=front|mid|rear (testing): every car taken as that. PGR2_PAN_LOG=1: the sounds within 9 m once a second
