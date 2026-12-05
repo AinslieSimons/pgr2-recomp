@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-04 - audio: Dolby Digital 5.1 heard on the user's LG C8 and receiver; merged into main (Mac)
+- First run on the TV: Dolby Digital opened, then macOS moved the default output to the built-in speakers (it does so
+  for a device one process has taken) and the watcher followed it, so it went TV / speakers every 2 s. Fixed (sdk
+  35f687d): the device is held while it is alive and Speakers is Dolby Digital; the default output put back on exit.
+- Then heard by the user: "that worked", no appreciable lag. Log: one `audio: Dolby Digital 5.1 on "LG TV" ... 'cac3'
+  little endian` line, no reswitch. SMOKE can't run on the Mac (not run); merged on the user's word.
+- Open: the centre about +2.9 dB hot in an earlier 5.1 recording; the Dock launcher stuck at a macOS file-access check.
+
 ## 2026-12-04 - audio: Dolby Digital 5.1 output on the Mac, the default (built; not heard)
 - The user's sound system hangs off an LG C8 by ARC / optical, which carries stereo or a bitstream, never 6 channel
   LPCM (research in the session notes); the user chose Dolby Digital.
