@@ -2,6 +2,19 @@
 
 Newest first. Each entry: date, what changed, what was learned, what's next.
 
+## 2026-12-04 - audio: Dolby Digital 5.1 output on the Mac, the default (built; not heard)
+- The user's sound system hangs off an LG C8 by ARC / optical, which carries stereo or a bitstream, never 6 channel
+  LPCM (research in the session notes); the user chose Dolby Digital.
+- Speakers is now Stereo / Dolby Digital 5.1 / LPCM 5.1 (stored 1 / 0 / 2; "auto" read as Dolby Digital). Dolby
+  Digital (sdk mac/audio_out.mm): the default output's AC-3 bitstream format at 48 kHz, hog mode, the stream switched,
+  the mixer pulled 1536 frames at a time into audio/ac3.h (640 kbit/s, 1.7 ms a frame here) and IEC 61937 bursts;
+  silence encoded while paused; a format listener silences the bursts at once if the stream leaves AC-3 (HDMI
+  renegotiated) and the watcher switches it back; hog or format refused: stereo, the device given back, retried after
+  10 s; given back at exit. LPCM 5.1 no longer picked by channel count alone (only when set).
+- Checked here: the built-in speakers have no AC-3 format, so stereo with the reason logged; LPCM on 2 channels the
+  same. The Dolby path itself not run: the TV was not connected. Not per device (one setting). SMOKE can't run on the Mac.
+- Next: the user runs `build/audio_probe --ac3 95`, then the game with the TV as the output.
+
 ## 2026-12-04 - audio: 5.1 on the Mac, and a front engine ahead of the driver in the hood and bumper views (Mac; not heard in 5.1)
 - 5.1 (Mac, SDK audio-surround-51): with 6+ output channels and a speaker setup naming a centre, the six mix bins go to the
   device's channels by that setup (the user's LG TV over HDMI: L1 R2 LFE3 C4 Ls5 Rs6); Recomp > Audio > Speakers

@@ -409,12 +409,18 @@ const std::vector<Row> kDisplay = {
 #endif
 };
 
+#ifdef __APPLE__
+// the speakers choice shown Stereo, Dolby Digital, LPCM; stored (app.h) 1, 0, 2: the same table both ways
+constexpr uint32_t kSpeakerOrder[3] = {1, 0, 2};
+#endif
 const std::vector<Row> kAudio = {
 #ifdef __APPLE__  // first, so the Windows Game page's picks below keep their places
-    {u"Speakers", u"Auto: 5.1 when the output has it (a receiver set up in Audio MIDI Setup). Stereo: always two.",
-     [] { return Choices{u"Auto", u"Stereo"}; },
-     [] { return app::Get().speakers % 2; },
-     [](uint32_t i) { app::Get().speakers = i; }},
+    {u"Speakers",
+     u"Dolby Digital 5.1: through a TV's HDMI ARC or optical out to a sound system (the Mac's volume keys then do nothing). "
+     u"LPCM 5.1: a receiver on the Mac's HDMI. Stereo when the output cannot take either.",
+     [] { return Choices{u"Stereo", u"Dolby Digital 5.1", u"LPCM 5.1"}; },
+     [] { return kSpeakerOrder[app::Get().speakers % 3]; },
+     [](uint32_t i) { app::Get().speakers = kSpeakerOrder[i % 3]; }},
 #endif
     {u"Doppler", u"Cars passing the camera drop in pitch. Real by default; Console the game's own, milder.",
      [] { return Choices{u"Console", u"50%", u"Real", u"150%"}; },
